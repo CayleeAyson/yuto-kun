@@ -14,6 +14,7 @@ class YutoKun():
         self._gpt_client = GPTClient()
         self._vtube_client = VTubeClient("ws://localhost:8001")
         self._voice_recorder = VoiceActivatedRecorder(on_transcription=self._on_transcription)
+        self._speech_synthesizer = speech_synthesis.SpeechSynthesizer()
 
             # Exit flag for main loop
         self.exit_flag = False
@@ -54,7 +55,7 @@ class YutoKun():
         response = self._gpt_client.get_response()
 
             # Play the response through the audio device
-        speech_synthesis.text_to_speech_to_device(response, DEVICE_NAME)
+        self._speech_synthesizer.text_to_speech_to_device(response)
 
             # Vtube stuff...
             # The VTuber lip sync is run automatically because the virtual audio device
@@ -82,9 +83,16 @@ async def main():
     await yuto_kun.start()
 
     while not yuto_kun.exit_flag:
-        await yuto_kun.run()
+        try:
+            await yuto_kun.run()
+        except KeyboardInterrupt:
+            print("\nKeyboard interrupt received. Exiting...")
+            yuto_kun.exit_flag = True
 
-    await yuto_kun.stop()
+    ##### [TODO]
+    # Causes exceptions on exit. Not sure why. Figure it out sometime
+    #########################################################################################
+    await asyncio.gather(yuto_kun.stop())
 
 if __name__ == "__main__":
     asyncio.run(main())

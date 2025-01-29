@@ -36,6 +36,13 @@ class GPTClient:
         self._messages.append({"role": "user", "content": content})
 
 	##########################################################################################
+    # Remove the last message from the conversation
+    ##########################################################################################
+    def remove_last_message(self):
+        if self._messages:
+            self._messages.pop()
+
+	##########################################################################################
     # Makes an async API call using the current messages and retrieves the response, 
     # and then appends it to the conversation for further API calls 
     ##########################################################################################
