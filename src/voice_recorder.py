@@ -22,7 +22,7 @@ from openai import OpenAI
 class VoiceActivatedRecorder:
     def __init__(self,
                  threshold_db = -40.0,     # dB threshold for starting/stopping recording.
-                 silence_duration = 1.5,   # How many seconds below threshold to wait before finalizing.
+                 silence_duration = 1,   # How many seconds below threshold to wait before finalizing.
                  channels = 1,             # Number of audio channels
                  blocksize = 1024,         # Frames per audio block in each callback (affects latency)
                  on_transcription = None): # Callback function to be called whenever a transcription is made    

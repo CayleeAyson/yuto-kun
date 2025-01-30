@@ -5,6 +5,7 @@
 import asyncio
 import websockets
 import json
+from enum import Enum
 
 ##########################################################################################
 # VTube Studio API:
@@ -16,6 +17,8 @@ import json
 # the name with an underscore to indicate that it's intended to be private
 ##########################################################################################
 
+
+
 ##########################################################################################
 # VTube Studio Client
 #  - Manages the websocket for VTube Studio
@@ -26,7 +29,16 @@ class VTubeClient:
         self._uri = uri
         self._web_socket = None
         self._auth_token = None
-
+        self._current_expression = None
+        
+    # Define expression states here:
+    ##########################################################################################
+    """
+        self._expression_states = {
+            "neutral": 
+        }
+    """
+    
     ##########################################################################################
     # Closes websocket. Wrapped in async function so we can call asyncio create_task on it
     ##########################################################################################
@@ -82,6 +94,22 @@ class VTubeClient:
         connect_response = await self._web_socket.recv()
         print(json.loads(connect_response))
 
+    ##########################################################################################
+    # Get all expression states
+    ##########################################################################################
+    async def get_all_expression_states(self):
+        request = {
+            "apiName": "VTubeStudioPublicAPI",
+            "apiVersion": "1.0",
+            "messageType": "ExpressionStateRequest",
+            "data": {
+                "details": True
+            }
+        }
+        await self._web_socket.send(json.dumps(request))
+        
+        response = await self._web_socket.recv()
+        print(json.loads(response))
 
 ##########################################################################################
 # Main test driver
@@ -90,6 +118,7 @@ async def main():
     URI = "ws://localhost:8001" # Default VTube Studio WebSocket address
     vtube_client = VTubeClient(URI)
     await vtube_client.authenticate_and_connect()
+    await vtube_client.get_all_expression_states()
     await vtube_client.close_web_socket()
 
 ##### [NOTE]

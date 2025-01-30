@@ -10,12 +10,12 @@ import numpy as np
 ##########################################################################################
 class SpeechSynthesizer:
 	def __init__(self, 
-				 voice="en-US-SaraNeural",
-				 pitch="-10%",
-				 rate="1.2",
-				 style="whispering",
+				 voice="en-US-SerenaMultilingualNeural",
+				 pitch="+18%",
+				 rate="1.0",
+				 style="Shy",
 				 device_name="CABLE Input (VB-Audio Virtual Cable)",
-				 audio_format=speechsdk.SpeechSynthesisOutputFormat.Raw16Khz16BitMonoPcm,
+				 audio_format=speechsdk.SpeechSynthesisOutputFormat.Raw44100Hz16BitMonoPcm,
 				 subscription_key=os.environ.get('SPEECH_KEY'), 
 				 region=os.environ.get('SPEECH_REGION')):
 		
@@ -116,7 +116,7 @@ class SpeechSynthesizer:
 		print(f"Playing audio on device: {self.device_name} (ID: {device_id})")
 
 		audio_array = np.frombuffer(audio_data, dtype=np.int16)
-		sd.play(audio_array, samplerate=16000, device=device_id)
+		sd.play(audio_array, samplerate=44100, device=device_id)
 		sd.wait()
 
 		self._audio_output_callback.clear_buffer()
