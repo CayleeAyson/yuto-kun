@@ -12,7 +12,7 @@ import os
 class GPTClient:
     def __init__(self, 
     	         api_key = os.environ.get("OPENAI_API_KEY"), 
-    	         model = "gpt-4o", 
+    	         model = "gpt-4o-mini-2024-07-18", 
     	         temperature:float = 0.7):
 
         self._api_key = api_key
@@ -22,6 +22,13 @@ class GPTClient:
 
         self._client = OpenAI(api_key=self._api_key)
         self._async_client = AsyncOpenAI(api_key=self._api_key)
+
+    ##########################################################################################
+    # Releases the resources used by the client
+    ##########################################################################################
+    def release(self):
+        self._client.close()
+        self._async_client.close()
 
     ##########################################################################################
     # Adds a system message prompt to the conversation

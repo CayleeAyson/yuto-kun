@@ -117,7 +117,6 @@ class SpeechSynthesizer:
 
 		audio_array = np.frombuffer(audio_data, dtype=np.int16)
 		sd.play(audio_array, samplerate=44100, device=device_id)
-		sd.wait()
 
 		self._audio_output_callback.clear_buffer()
 

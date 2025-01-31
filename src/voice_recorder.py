@@ -22,7 +22,7 @@ from openai import OpenAI
 class VoiceActivatedRecorder:
     def __init__(self,
                  threshold_db = -40.0,     # dB threshold for starting/stopping recording.
-                 silence_duration = 1,   # How many seconds below threshold to wait before finalizing.
+                 silence_duration = 1,     # How many seconds below threshold to wait before finalizing.
                  channels = 1,             # Number of audio channels
                  blocksize = 1024,         # Frames per audio block in each callback (affects latency)
                  on_transcription = None): # Callback function to be called whenever a transcription is made    
@@ -45,7 +45,7 @@ class VoiceActivatedRecorder:
         self._audiostream = None
 
             # OpenAI Client
-        self._openai = OpenAI()
+        self._openai = None
 
     ##########################################################################################
     # Starts the audio input stream
@@ -60,10 +60,15 @@ class VoiceActivatedRecorder:
         self._audiostream.start()
         print("VoiceActivatedRecorder started. Monitoring audio in the background...")
 
+        self._openai = OpenAI()
+
     ##########################################################################################
     # Stops the audio input stream and releases resources
     ##########################################################################################
     def stop(self):
+        if self._openai is not None:
+            self._openai.close()
+
         if self._audiostream is not None:
             if self.is_recording and self.recorded_frames:
                 self._stop_and_transcribe()  # Finalize the current recording
@@ -134,14 +139,16 @@ class VoiceActivatedRecorder:
         transcript_text = self._transcribe_audio(wav_buffer)
         #print("Transcription Result:", transcript_text)
 
+        self.is_recording = False
+        self.quiet_start_time = None
+
             # Trigger the callback if it's provided
         if self._on_transcription and transcript_text:
             self._on_transcription(transcript_text)
 
             # Reset for the next recording
         self.recorded_frames = []
-        self.is_recording = False
-        self.quiet_start_time = None
+
 
     ##########################################################################################
     # Converts PCM data into WAV bytes
