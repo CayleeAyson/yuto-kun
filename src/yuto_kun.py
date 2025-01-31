@@ -54,7 +54,7 @@ class YutoKun():
 		print("User: ", transcript_text)
 
 			# Add the transcripted text to the conversation and get a response
-		self._gpt_client.add_system_message(transcript_text)
+		self._gpt_client.add_user_message(transcript_text)
 		response = self._gpt_client.get_response()
 
 			# Play the response through the audio device
