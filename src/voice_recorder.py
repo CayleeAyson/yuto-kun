@@ -35,7 +35,7 @@ class VoiceActivatedRecorder:
 		self.speech_config = speechsdk.SpeechConfig(subscription=subscription_key, region=region)
 
 			# Defing
-		self.speech_config.speech_recognition_language = "en-US"
+		#self.speech_config.speech_recognition_language = "en-US"
 			# Used to start a timer that will cut the recording off after a set time
 		self._last_speech_time = time.time()
 
@@ -48,6 +48,8 @@ class VoiceActivatedRecorder:
 			audio_config = speechsdk.AudioConfig(device_name=device_name)
 
 		self._recognizer = speechsdk.SpeechRecognizer(speech_config=self.speech_config, audio_config=audio_config)
+		self.add_yuto_to_phrase_list()
+		
 		print(f"🎙️ Listening from device {device_name}...")
 
 	##########################################################################################
@@ -58,15 +60,17 @@ class VoiceActivatedRecorder:
 		def handle_recognition_result(evt):
 			result = evt.result.text
 
-			print("\n[✅ Sending full sentence:]", result)  # Process full sentence here
+			print("\n[Sending full sentence:]", result)  # Process full sentence here
 			self._on_transcription(result)
 
-	#	def handle_recognizing_result(evt):
-	#		result = evt.result.text
-	#		print("\n[Current sentence:]", result)
+		def handle_recognizing_result(evt):
+			result = evt.result.text
+			print("\n[Current sentence:]", result)
 
+			# Azure has trouble recognizing "Yuto" (openai's whisper didnt!)
+			# So we add it to the phrase list. Helps it a lot!
 		self._recognizer.recognized.connect(handle_recognition_result)
-	#	self._recognizer.recognizing.connect(handle_recognizing_result)
+		self._recognizer.recognizing.connect(handle_recognizing_result)
 
 		self._recognizer.start_continuous_recognition_async()
 		print("Started continuos recognition...")
@@ -77,6 +81,23 @@ class VoiceActivatedRecorder:
 	def stop(self):
 		self._recognizer.stop_continuous_recognition_async()
 		print(f"🎙️ Stop listening from device {self.device_name}...")
+
+	##########################################################################################
+	# Adds Yuto oto the phrase list
+	##########################################################################################
+	def add_yuto_to_phrase_list(self):
+			phrase_list_grammar = speechsdk.PhraseListGrammar.from_recognizer(self._recognizer)
+			phrase_list_grammar.addPhrase("Yuto")
+			phrase_list_grammar.addPhrase("Yuto-kun")
+			phrase_list_grammar.addPhrase("Yūto")
+			phrase_list_grammar.addPhrase("Yūto-kun")
+			#phrase_list_grammar.addPhrase("Yuuto")
+			#phrase_list_grammar.addPhrase("Yuuto-kun")
+			#phrase_list_grammar.addPhrase("You-toh-kun")
+			#phrase_list_grammar.addPhrase("Yoo-to-kun")
+			#phrase_list_grammar.addPhrase("Yuto kun")
+			#phrase_list_grammar.addPhrase("Yoo-toh")
+			#phrase_list_grammar.addPhrase("Yoo toh")
 
 	##########################################################################################
 	# Checks if a sentence is a complete sentence

@@ -37,6 +37,12 @@ class GPTClient:
         self._messages.append({"role": "system", "content": content})
 
 	##########################################################################################
+    # Adds an assistant message to the conversation
+    ##########################################################################################
+    def add_assistant_message(self, content: str):
+        self._messages.append({"role": "assistant", "content": content})
+
+	##########################################################################################
     # Adds a user message prompt to the conversation
     ##########################################################################################
     def add_user_message(self, content: str):
@@ -61,11 +67,6 @@ class GPTClient:
                 temperature=self._temperature
             )
             assistant_message = response.choices[0].message.content
-            
-            print("Response:", assistant_message)
-
-            	# Add the assistant's response to the conversation history
-            self._messages.append({"role": "assistant", "content": assistant_message})
             return assistant_message
 
         except Exception as e:
@@ -93,10 +94,6 @@ class GPTClient:
                 temperature=self._temperature
             )
             assistant_message = response.choices[0].message.content
-            
-            print("Response:", assistant_message)
-            	# Add the assistant's response to the conversation history
-            self._messages.append({"role": "assistant", "content": assistant_message})
             return assistant_message
 
         except Exception as e:

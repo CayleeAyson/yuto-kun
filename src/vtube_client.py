@@ -40,7 +40,7 @@ class VTubeClient:
     """
     
     ##########################################################################################
-    # Closes websocket. Wrapped in async function so we can call asyncio create_task on it
+    # Closes websocket.
     ##########################################################################################
     async def close_web_socket(self):
         if self._web_socket:

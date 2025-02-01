@@ -1,4 +1,4 @@
-from openai import AsyncOpenAI
+from openai import OpenAI
 import dxcam
 from PIL import Image
 import numpy as np
@@ -7,11 +7,6 @@ import io
 import asyncio
 import pyautogui
 
-import time
-# Get the current mouse position
-x, y = pyautogui.position()
-
-print("Mouse position:", x, y)
 ##########################################################################################
 # ScreenCapture
 #  - Captures "moments" on the screen
@@ -20,15 +15,17 @@ print("Mouse position:", x, y)
 #  - Catagorizes moments into levels of interestingness
 ##########################################################################################
 class ScreenCapture():
-	def __init__(self, 
+	def __init__(self,
+			  	 model="gpt-4o",
 				 device_idx=0, 
-				 temperature=0.7,  
-				 moment_length=4): # How many frames in a single moment
+				 temperature=1.0,  
+				 moment_length=6): # How many frames in a single moment
 		
 			# Open up resources needed
 		self._temperature = temperature
+		self._model = model
 		self._cam = dxcam.create(device_idx=device_idx)
-		self._openai = AsyncOpenAI(model="gpt-4o")
+		self._openai = OpenAI()
 		self._moment_length = moment_length
 
 			# Clock to tell us when to take a screenshot
@@ -36,7 +33,12 @@ class ScreenCapture():
 		self._last_capture_time = None
 
 			# Captured frames, mouse pos
-		self._images = []
+		self._frames = []
+		self._current_moment = None
+		self._last_moment = None
+
+			# Responses
+		self._hovered_object_response = None
 
 	##########################################################################################
 	# Releases resources
@@ -45,7 +47,8 @@ class ScreenCapture():
 		pass
 
 	async def run(self):
-		pass
+		await self._capture_moment()
+
 	##########################################################################################
 	# Releases resources
 	##########################################################################################
@@ -54,42 +57,139 @@ class ScreenCapture():
 		await self._openai.close()
 
 	##########################################################################################
-	# Coroutine to be called every half-second
+	# Asks GPT for a description of the current second
+	##########################################################################################
+	def get_moment_description(self):
+		SYSTEM_MESSAGE = f"""
+		You are an AI vision model that analyzes sequences of images to provide an objective and detailed 
+		description of events occurring within a short time span. 
+		You will receive consecutive images taken within approximately one second.
+
+		Your goal is to:
+		- **Identify Movement & Actions:** Describe any noticeable motion, transitions, or object changes.
+		- **Detect UI or Text Changes:** Note modifications in on-screen text, UI elements, notifications, or status bars.
+		- **Explain Cause and Effect:** If an action leads to a reaction, describe the sequence logically.
+		- **Track Environmental or Contextual Shifts:** If the setting or scene changes significantly, document what differs.
+
+		Your response should be:
+		- **Accurate and Objective:** Avoid assumptions beyond what is visible.
+		- **Concise but Detailed:** Describe key details while avoiding unnecessary repetition.
+		- **Structured and Organized:** Break down each frame when necessary, but also summarize the most relevant changes.
+
+		**DO NOT:**
+		- Add humor, opinions, or personal interpretations.
+		- Speculate beyond visible information.
+		- Provide subjective analysis unless explicitly required by the context.
+		"""
+
+		USER_MESSAGE = f"""
+		Here are four consecutive images taken within one second. Provide an **objective and structured** description of what is happening.
+
+		- Describe movement, transitions, or any significant changes.
+		- If there are UI elements or text changes, mention them.
+		- If an action leads to a reaction, describe the sequence.
+		- Avoid assumptions, humor, or personal opinions—just provide an accurate visual analysis.
+		"""
+
+		messages = [{"role": "system", "content": SYSTEM_MESSAGE}]
+		content = [{"type": "text", "text": USER_MESSAGE}]
+
+		for idx, frame in enumerate(self._current_moment, start=1):
+				# If we didnt get an image for some reason, skip it
+			if frame["image"] is None:
+				print("Missing Frame!")
+				continue
+
+			content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{frame['image']}"}})
+
+		print("Getting moment description...")
+		try:
+			messages.append({"role": "user", "content": content})
+			response = self._openai.chat.completions.create(
+				model=self._model,
+				messages=messages,
+				temperature=self._temperature,
+				max_tokens=1000
+				)
+			
+			response = response.choices[0].message.content
+			print("Moment description:", response)
+
+		except Exception as e:
+			return f"Error: {e}"
+		
+		return response
+	
+	##########################################################################################
+	# Asks GPT what object we're hovering over
+	##########################################################################################
+	def get_hovered_object(self):
+		SYSTEM_MESSAGE = f"""
+		You are an AI that analyzes a sequence of images and identifies the object a user is hovering their mouse over. 
+		You will be given sequential screen frames and the user's mouse position.
+		The screen width is 1920 and the screen height is 1080.
+		
+		Your task is to determine which object the user is focusing on based on their mouse movement pattern.
+		If multiple objects are possible, choose the most consistently hovered-over object.
+		If the mouse moves erratically or does not circle a clear object, just say you don't know.
+
+		Keep your answer short. Just say what the object is.
+		"""
+
+		USER_MESSAGE = f"""
+		Which object is being hovered over? The mouse positions in each frame are:
+		"""
+		messages = [{"role": "system", "content": SYSTEM_MESSAGE}]
+		content = [{"type": "text", "text": USER_MESSAGE}]
+
+		for idx, frame in enumerate(self._current_moment, start=1):
+				# If we didnt get an image for some reason, skip it
+			if frame["image"] is None:
+				print("Missing Frame!")
+				continue
+			
+			#print("mousepos:", frame["mouse_pos"])
+			content.append({"type": "text", "text": f"Frame {idx}: Mouse at {frame['mouse_pos']}."})
+			content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{frame['image']}"}})
+			
+
+		print("Checking for hovered object...")
+		try:
+			messages.append({"role": "user", "content": content})
+			response = self._openai.chat.completions.create(
+				model=self._model,
+				messages=messages,
+				temperature=self._temperature,
+				max_tokens=1000
+				)
+
+			response = response.choices[0].message.content
+			print("Hovering over:", response)
+
+		except Exception as e:
+			return f"Error: {e}"
+
+		return response
+
+	##########################################################################################
+	# Coroutine to be called every frame. Number of frames in a second dependns on self._moment_length
 	#  - See: https://stackoverflow.com/questions/37512182/how-can-i-periodically-execute-a-function-with-asyncio
 	##########################################################################################
-	async def capture_moment(self):
+	async def _capture_moment(self):
 		while True:
 				# Take a screenshot every half-second
-			base64_image = await asyncio.gather(self._capture(), asyncio.sleep(1.0/self._moment_length)).result[0]
-			self._images.append(base64_image)
+			res = await asyncio.gather(self._capture(), asyncio.sleep(1.0/self._moment_length))
+			base64_image = res[0]
 
-			SYSTEM_MESSAGE = f"""
-			You are an AI that analyzes a sequence of images and identifies the object a user is circling their mouse over. 
-			You will be given four frames sequential frames, where the user's mouse position changes over time. 
-			Your task is to determine which object the user is focusing on based on their mouse movement pattern.
-			If multiple objects are possible, choose the most consistently hovered-over object.
-			If the mouse moves erratically or does not circle a clear object, provide your best guess.
-			"""
+				# Add it to our frames list
+			self._frames.append({"image": base64_image, "mouse_pos": pyautogui.position()})
 
-			USER_MESSAGE = f"""
-			Which object is being circled? The mouse positions in each frame are:
-			"""
-
-				# If we have enough screenshots, ship it to openai
-			if len(self._images) == self._moment_length:
-				messages = [{"role": "system", "content": SYSTEM_MESSAGE}]
-				content = [{"type": "text", "text": USER_MESSAGE}]
-
-				for image in self._images:
-					content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image}"}})
-
-				messages.append({"role": "user", "content": content})
-				response = await self._openai.chat.completions.create(
-					model="gpt-4o",
-					messages=messages,
-					temperature=self._temperature,
-					max_tokens=1000
-				)
+				# If we have enough screenshots, create a moment
+			if len(self._frames) == self._moment_length:				
+				self._last_moment = self._current_moment
+				self._current_moment = self._frames
+				self._frames = []
+				return 
 
 	##########################################################################################
 	# Takes a screenshot of the screen and encodes it to base64
@@ -97,29 +197,34 @@ class ScreenCapture():
 	async def _capture(self):
 			# Grab the screen capture and convert it to a JPG image
 		screen_cap = self._cam.grab()
-		image = Image.fromarray(screen_cap, mode="RGB")
-		buffer = io.BytesIO()
-		image.save(buffer, format="JPG")
+		#print("captured frame!!")
 
-			# Encode the image to base64 and ship it
-		return base64.b64encode(buffer.getvalue()).decode("utf-8")
+		if screen_cap is not None:
+			image = Image.fromarray(screen_cap, mode="RGB")
+			buffer = io.BytesIO()
+			image.save(buffer, format="JPEG")
 
+				# Encode the image to base64 and ship it
+			return base64.b64encode(buffer.getvalue()).decode("utf-8")
+		else:
+			return None
+
+##########################################################################################
+# Main Driver
+##########################################################################################
 async def main():
+	screen_capture = ScreenCapture()
 	try:
-		screen_capture = ScreenCapture()
-		await screen_capture()
-
 		print("Press Ctrl+C to exit.")
 		while True:
-				time.sleep(1)  # Simulate main loop doing other tasks
+				task = asyncio.create_task(screen_capture.run())
+				await task
 	
 	except KeyboardInterrupt:
 		print("\nKeyboard interrupt received. Exiting...")
 
 	finally:
-		screen_capture.stop()
+		await screen_capture.stop()
 
 if __name__ == "__main__":
 	asyncio.run(main())
-
-   
