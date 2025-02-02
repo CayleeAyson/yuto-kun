@@ -47,7 +47,7 @@ class YutoKun():
 		async with asyncio.TaskGroup() as tg:
 			tg.create_task(self._vtube_client.close_web_socket())
 			tg.create_task(self._screen_capture.stop())
-		
+
 		self._voice_recorder.stop()
 
 	##########################################################################################
@@ -60,7 +60,7 @@ class YutoKun():
 			# Skip empty
 		if transcript_text == "":
 			return
-	
+
 			# Classify the message. Is it a command or a chat message?
 		message_type = self._classify_message(transcript_text)
 		message_type = message_type.replace("'", "") # Have to remove the ' from the response
@@ -172,9 +172,9 @@ class YutoKun():
 		You are cute and charming, and love being praised.
 		You aren't very knowledgable but you enjoy giving your naive innocent feedback on things.
 
-		Your responses are short and sweet, and you always try to be positive.
+		Your responses are really short and sweet.
 		Keep a normal and casual conversation flow.
-		
+
 		I am Twilli.
 		Twilli is your creator. She programmed you.
 		She is a videogame streamer who created you to play games and to entertain people.
@@ -194,7 +194,6 @@ async def main():
 			await yuto_kun.run()
 		except KeyboardInterrupt:
 			print("\nKeyboard interrupt received. Exiting...")
-			yuto_kun.exit_flag = True
 
 	await yuto_kun.stop()
 

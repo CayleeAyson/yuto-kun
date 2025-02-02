@@ -67,8 +67,6 @@ class VoiceActivatedRecorder:
 			result = evt.result.text
 			print("\n[Current sentence:]", result)
 
-			# Azure has trouble recognizing "Yuto" (openai's whisper didnt!)
-			# So we add it to the phrase list. Helps it a lot!
 		self._recognizer.recognized.connect(handle_recognition_result)
 		self._recognizer.recognizing.connect(handle_recognizing_result)
 

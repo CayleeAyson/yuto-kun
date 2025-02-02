@@ -19,7 +19,7 @@ class ScreenCapture():
 			  	 model="gpt-4o",
 				 device_idx=0, 
 				 temperature=1.0,  
-				 moment_length=6): # How many frames in a single moment
+				 moment_length=4): # How many frames in a single moment
 		
 			# Open up resources needed
 		self._temperature = temperature
@@ -34,6 +34,7 @@ class ScreenCapture():
 
 			# Captured frames, mouse pos
 		self._frames = []
+		self._last_captured_frame = None
 		self._current_moment = None
 		self._last_moment = None
 
@@ -93,13 +94,13 @@ class ScreenCapture():
 
 		messages = [{"role": "system", "content": SYSTEM_MESSAGE}]
 		content = [{"type": "text", "text": USER_MESSAGE}]
-
+		
 		for idx, frame in enumerate(self._current_moment, start=1):
 				# If we didnt get an image for some reason, skip it
 			if frame["image"] is None:
 				print("Missing Frame!")
 				continue
-
+			
 			content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{frame['image']}"}})
 
 		print("Getting moment description...")
@@ -109,7 +110,7 @@ class ScreenCapture():
 				model=self._model,
 				messages=messages,
 				temperature=self._temperature,
-				max_tokens=1000
+				max_tokens=5000
 				)
 			
 			response = response.choices[0].message.content
@@ -125,51 +126,50 @@ class ScreenCapture():
 	##########################################################################################
 	def get_hovered_object(self):
 		SYSTEM_MESSAGE = f"""
-		You are an AI that analyzes a sequence of images and identifies the object a user is hovering their mouse over. 
-		You will be given sequential screen frames and the user's mouse position.
+		You are an AI that analyzes an screenshot and identifies the object a user is hovering their mouse over. 
+		You will be given a screenshot and the coordinates of the mouse.
 		The screen width is 1920 and the screen height is 1080.
-		
-		Your task is to determine which object the user is focusing on based on their mouse movement pattern.
-		If multiple objects are possible, choose the most consistently hovered-over object.
-		If the mouse moves erratically or does not circle a clear object, just say you don't know.
-
-		Keep your answer short. Just say what the object is.
-		"""
-
-		USER_MESSAGE = f"""
-		Which object is being hovered over? The mouse positions in each frame are:
 		"""
 		messages = [{"role": "system", "content": SYSTEM_MESSAGE}]
-		content = [{"type": "text", "text": USER_MESSAGE}]
 
+			# Get only one frame
 		for idx, frame in enumerate(self._current_moment, start=1):
 				# If we didnt get an image for some reason, skip it
 			if frame["image"] is None:
 				print("Missing Frame!")
 				continue
 			
-			#print("mousepos:", frame["mouse_pos"])
-			content.append({"type": "text", "text": f"Frame {idx}: Mouse at {frame['mouse_pos']}."})
+			print("mousepos:", frame["mouse_pos"])
+
+			SCALED_IMAGE_WIDTH  = 768
+			SCALED_IMAGE_HEIGHT = 1365
+
+				# Scale the mouse pos to the size that the image will be scaled to
+				# https://platform.openai.com/docs/guides/vision?lang=curl#high-res-cost
+			x_pos = frame["mouse_pos"].x #* (SCALED_IMAGE_WIDTH / 1920)
+			y_pos = frame["mouse_pos"].y #* (SCALED_IMAGE_HEIGHT / 1080) 
+
+			print("corrected_mousepos:", x_pos, y_pos)
+
+			content = [{"type": "text", "text": f"The mouse position is: {x_pos}, {y_pos}. Which object is being hovered over?"}]
 			content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{frame['image']}"}})
+
+			print("Checking for hovered object...")
+			try:
+				messages.append({"role": "user", "content": content})
+				response = self._openai.chat.completions.create(
+					model=self._model,
+					messages=messages,
+					temperature=self._temperature,
+					max_tokens=1000
+					)
+				response = response.choices[0].message.content
+
+				print("Hovering over:", response)
+				return response
 			
-
-		print("Checking for hovered object...")
-		try:
-			messages.append({"role": "user", "content": content})
-			response = self._openai.chat.completions.create(
-				model=self._model,
-				messages=messages,
-				temperature=self._temperature,
-				max_tokens=1000
-				)
-
-			response = response.choices[0].message.content
-			print("Hovering over:", response)
-
-		except Exception as e:
-			return f"Error: {e}"
-
-		return response
+			except Exception as e:
+				return f"Error: {e}"
 
 	##########################################################################################
 	# Coroutine to be called every frame. Number of frames in a second dependns on self._moment_length
@@ -185,7 +185,7 @@ class ScreenCapture():
 			self._frames.append({"image": base64_image, "mouse_pos": pyautogui.position()})
 
 				# If we have enough screenshots, create a moment
-			if len(self._frames) == self._moment_length:				
+			if len(self._frames) == self._moment_length:
 				self._last_moment = self._current_moment
 				self._current_moment = self._frames
 				self._frames = []
@@ -205,9 +205,11 @@ class ScreenCapture():
 			image.save(buffer, format="JPEG")
 
 				# Encode the image to base64 and ship it
-			return base64.b64encode(buffer.getvalue()).decode("utf-8")
+			self._last_captured_frame = base64.b64encode(buffer.getvalue()).decode("utf-8")
+			return self._last_captured_frame
+			# If dxcam returns None, that means the last frame is exactly the same as the last one
 		else:
-			return None
+			return self._last_captured_frame
 
 ##########################################################################################
 # Main Driver
