@@ -134,16 +134,17 @@ class ScreenCapture():
 		The cursor marker is a red circle with a cyan cross.
 
 		Your goal is to:
-		Identify the object directly under or closest to the cursor marker.
-		Describe the object in detail, including its shape, color, texture, and any visible text or symbols.
-		If the object is part of a user interface (UI), explain its function.
-		If the object is part of a game world, describe what it looks like and its possible use or significance.
-		If the object contains written text, such as a sign or billboard, say what is written.
-		If the cursor marker is placed ambiguously (e.g., between multiple objects), provide the most likely object based on its proximity to the dot.
-		Do not describe the entire image unless explicitly asked—only focus on the object marked by the cyan dot.
+		 - Identify the object directly under or closest to the cursor marker.
+		 - Describe the object in detail, including its shape, color, texture, and any visible text or symbols.
+		 - If the object is part of a user interface (UI), explain its function.
+		 - If the object is part of a game world, describe what it looks like and its possible use or significance.
+		 - If the object contains written text, such as a sign or billboard, say what is written.
+		 - If the cursor marker is placed ambiguously (e.g., between multiple objects), provide the most likely object based on its proximity to the dot.
+		 - Do not describe the entire image unless explicitly asked—only focus on the object marked by the cyan dot.
 
 		Always be concise but descriptive, providing useful context about what the object might represent.
 		"""
+
 		USER_MESSAGE = f"""
 		This is a screenshot of a game or application. A cursor marker has been placed on the object I am selecting. 
 		Identify the object directly under or closest to the cursor marker and describe it in detail.
@@ -240,6 +241,7 @@ class ScreenCapture():
 	def _convert_PIL_to_base64(self, image):
 		buffer = io.BytesIO()
 		image.save(buffer, format="JPEG")
+
 		return base64.b64encode(buffer.getvalue()).decode("utf-8")
 	
 	##########################################################################################
@@ -247,11 +249,11 @@ class ScreenCapture():
 	#  - See: https://stackoverflow.com/questions/37512182/how-can-i-periodically-execute-a-function-with-asyncio
 	##########################################################################################
 	async def _capture_moment(self):
+			# Keep capturing every 1/moment_length seconds
 		while True:
 			res = await asyncio.gather(self._capture(), asyncio.sleep(1.0/self._moment_length))
 			frame = res[0]
 
-				# Add it to our frames list
 			self._frames.append(frame)
 
 				# If we have enough screenshots, create a moment
