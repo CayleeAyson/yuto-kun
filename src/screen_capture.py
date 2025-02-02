@@ -7,6 +7,8 @@ import io
 import asyncio
 import pyautogui
 
+from ultralytics import YOLO
+import cv2
 ##########################################################################################
 # ScreenCapture
 #  - Captures "moments" on the screen
@@ -28,18 +30,16 @@ class ScreenCapture():
 		self._openai = OpenAI()
 		self._moment_length = moment_length
 
-			# Clock to tell us when to take a screenshot
-		self._clock = None
-		self._last_capture_time = None
-
-			# Captured frames, mouse pos
+			# Captured PIl images, mouse pos
 		self._frames = []
 		self._last_captured_frame = None
+
+			# A moment is a list of frames
 		self._current_moment = None
 		self._last_moment = None
 
-			# Responses
-		self._hovered_object_response = None
+			# YOLO
+		self._yolo_model = YOLO("../models/yolo11x-seg.pt")
 
 	##########################################################################################
 	# Releases resources
@@ -84,7 +84,7 @@ class ScreenCapture():
 		"""
 
 		USER_MESSAGE = f"""
-		Here are four consecutive images taken within one second. Provide an **objective and structured** description of what is happening.
+		Here are {len(self._current_moment)} consecutive images taken within one second. Provide an **objective and structured** description of what is happening.
 
 		- Describe movement, transitions, or any significant changes.
 		- If there are UI elements or text changes, mention them.
@@ -101,7 +101,13 @@ class ScreenCapture():
 				print("Missing Frame!")
 				continue
 			
-			content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{frame['image']}"}})
+				# Encode the image to base64 and ship it
+			buffer = io.BytesIO()
+			frame["image"].save(buffer, format="JPEG")
+			base64_image = base64.b64encode(buffer.getvalue()).decode("utf-8")
+
+			content.append({"type": "text", "text": f"Frame {idx}:"})
+			content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{base64_image}"}})
 
 		print("Getting moment description...")
 		try:
@@ -125,52 +131,86 @@ class ScreenCapture():
 	# Asks GPT what object we're hovering over
 	##########################################################################################
 	def get_hovered_object(self):
+		print("Checking for hovered object...")
+
+			# Ask YOLO for object classification + bounding boxes
+		results = self._yolo_model.predict(self._last_captured_frame["image"], save=True)
+		image_description = None
+			# Loop through the boxes
+		for result in results:
+			for box in result.boxes:
+				x1, y1, x2, y2 = map(int, box.xyxy[0])
+				mouse_x = self._last_captured_frame["mouse_pos"].x
+				mouse_y = self._last_captured_frame["mouse_pos"].y
+
+					# Check if mouse is in bounding box
+				if x1 <= mouse_x <= x2 and y1 <= mouse_y <= y2:
+						# Get name of object
+					class_id = int(box.cls[0])
+					class_name = self._yolo_model.names[class_id] 
+
+						# Crop image and ship it to GPT
+					cropped_image = self._last_captured_frame["image"].crop((x1, y1, x2, y2))
+					cropped_image.show()
+
+						# Describe the cropped image
+					try:
+						image_description = self._describe_image(cropped_image)
+					except Exception as e:
+						return f"Error: {e}"
+
+					break
+
+		if image_description is None:
+			return "No object found"
+		
+		if class_name:
+			image_description += f"\nThe object is: {class_name}"
+
+		return image_description
+
+	##########################################################################################
+	# Asks GPT to describe the image
+	# Takes in PIL image
+	##########################################################################################
+	def _describe_image(self, image):
 		SYSTEM_MESSAGE = f"""
-		You are an AI that analyzes an screenshot and identifies the object a user is hovering their mouse over. 
-		You will be given a screenshot and the coordinates of the mouse.
-		The screen width is 1920 and the screen height is 1080.
+		You are an AI that analyzes an image and describes it.
+		"""
+		USER_MESSAGE = f"""
+		Describe the object in this image in as much detail as possible. 
+		Focus on its shape, color, texture, and any recognizable features.
+		Read out any text you see on the object.
 		"""
 		messages = [{"role": "system", "content": SYSTEM_MESSAGE}]
+		content = [{"type": "text", "text": USER_MESSAGE}]
 
-			# Get only one frame
-		for idx, frame in enumerate(self._current_moment, start=1):
-				# If we didnt get an image for some reason, skip it
-			if frame["image"] is None:
-				print("Missing Frame!")
-				continue
-			
-			print("mousepos:", frame["mouse_pos"])
+		base64_image = self._convert_PIL_to_base64(image)
+		content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{base64_image}"}})
 
-			SCALED_IMAGE_WIDTH  = 768
-			SCALED_IMAGE_HEIGHT = 1365
+		print("Describing Image...")
+		try:
+			messages.append({"role": "user", "content": content})
+			response = self._openai.chat.completions.create(
+				model=self._model,
+				messages=messages,
+				temperature=self._temperature,
+				max_tokens=1000
+				)
+			response = response.choices[0].message.content
+			return response
+		except Exception as e:
+			return f"Error: {e}"
 
-				# Scale the mouse pos to the size that the image will be scaled to
-				# https://platform.openai.com/docs/guides/vision?lang=curl#high-res-cost
-			x_pos = frame["mouse_pos"].x #* (SCALED_IMAGE_WIDTH / 1920)
-			y_pos = frame["mouse_pos"].y #* (SCALED_IMAGE_HEIGHT / 1080) 
-
-			print("corrected_mousepos:", x_pos, y_pos)
-
-			content = [{"type": "text", "text": f"The mouse position is: {x_pos}, {y_pos}. Which object is being hovered over?"}]
-			content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{frame['image']}"}})
-
-			print("Checking for hovered object...")
-			try:
-				messages.append({"role": "user", "content": content})
-				response = self._openai.chat.completions.create(
-					model=self._model,
-					messages=messages,
-					temperature=self._temperature,
-					max_tokens=1000
-					)
-				response = response.choices[0].message.content
-
-				print("Hovering over:", response)
-				return response
-			
-			except Exception as e:
-				return f"Error: {e}"
-
+	##########################################################################################
+	# Helper function, converts PIL image to base64 text
+	##########################################################################################
+	def _convert_PIL_to_base64(self, image):
+		print("Converting")
+		buffer = io.BytesIO()
+		image.save(buffer, format="JPEG")
+		return base64.b64encode(buffer.getvalue()).decode("utf-8")
+	
 	##########################################################################################
 	# Coroutine to be called every frame. Number of frames in a second dependns on self._moment_length
 	#  - See: https://stackoverflow.com/questions/37512182/how-can-i-periodically-execute-a-function-with-asyncio
@@ -179,10 +219,10 @@ class ScreenCapture():
 		while True:
 				# Take a screenshot every half-second
 			res = await asyncio.gather(self._capture(), asyncio.sleep(1.0/self._moment_length))
-			base64_image = res[0]
+			frame = res[0]
 
 				# Add it to our frames list
-			self._frames.append({"image": base64_image, "mouse_pos": pyautogui.position()})
+			self._frames.append(frame)
 
 				# If we have enough screenshots, create a moment
 			if len(self._frames) == self._moment_length:
@@ -192,35 +232,34 @@ class ScreenCapture():
 				return 
 
 	##########################################################################################
-	# Takes a screenshot of the screen and encodes it to base64
+	# Takes a screenshot of the screen and stores it in a PIL image
 	##########################################################################################
 	async def _capture(self):
-			# Grab the screen capture and convert it to a JPG image
 		screen_cap = self._cam.grab()
-		#print("captured frame!!")
+		print("captured frame!!")
 
-		if screen_cap is not None:
-			image = Image.fromarray(screen_cap, mode="RGB")
-			buffer = io.BytesIO()
-			image.save(buffer, format="JPEG")
-
-				# Encode the image to base64 and ship it
-			self._last_captured_frame = base64.b64encode(buffer.getvalue()).decode("utf-8")
-			return self._last_captured_frame
 			# If dxcam returns None, that means the last frame is exactly the same as the last one
-		else:
-			return self._last_captured_frame
+		if screen_cap is not None:
+			self._last_captured_frame = {"image": Image.fromarray(screen_cap, mode="RGB"), 
+										 "mouse_pos": pyautogui.position()}
+
+		return self._last_captured_frame
 
 ##########################################################################################
 # Main Driver
 ##########################################################################################
+async def test_hovered_object(screen_capture):
+	print(screen_capture.get_hovered_object())
+	await asyncio.sleep(1)
+
 async def main():
 	screen_capture = ScreenCapture()
 	try:
 		print("Press Ctrl+C to exit.")
 		while True:
-				task = asyncio.create_task(screen_capture.run())
-				await task
+			async with asyncio.TaskGroup() as tg:
+				await asyncio.create_task(screen_capture.run())
+				await asyncio.create_task(test_hovered_object(screen_capture))
 	
 	except KeyboardInterrupt:
 		print("\nKeyboard interrupt received. Exiting...")
