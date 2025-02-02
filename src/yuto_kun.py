@@ -79,8 +79,8 @@ class YutoKun():
 			response = self._screen_capture.get_moment_description()
 
 				# Give yuto the moment description and ask for a response
-			self._gpt_client.add_user_message(transcript_text)
 			self._gpt_client.add_user_message("This is what you see:\n" + response)
+			self._gpt_client.add_user_message(transcript_text)
 			response = self._gpt_client.get_response()
 
 			self._gpt_client.add_assistant_message(response)
@@ -91,8 +91,9 @@ class YutoKun():
 			response = self._screen_capture.get_hovered_object()
 
 				# Give yuto the moment description and ask for a response
+			self._gpt_client.add_user_message("This is what you see I'm hovering over:\n" + response)
 			self._gpt_client.add_user_message(transcript_text)
-			self._gpt_client.add_user_message("This is what I'm hovering over:\n" + response)
+
 			response = self._gpt_client.get_response()
 
 			self._gpt_client.add_assistant_message(response)
@@ -158,7 +159,8 @@ class YutoKun():
 		THINKING_PHRASES = ["Uhmm.. let me see...",
 					  		"Let me see if I can figure it out.",
 							"I'll take a look!",
-							"Uhh... I'll try!"]
+							"Uhh... Let me thihk"]
+
 		self._speech_synthesizer.text_to_speech_to_device(random.choice(THINKING_PHRASES))
 
 	##########################################################################################

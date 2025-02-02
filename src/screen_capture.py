@@ -1,14 +1,12 @@
 from openai import OpenAI
 import dxcam
-from PIL import Image
+from PIL import Image, ImageDraw
 import numpy as np
 import base64
 import io
 import asyncio
 import pyautogui
 
-from ultralytics import YOLO
-import cv2
 ##########################################################################################
 # ScreenCapture
 #  - Captures "moments" on the screen
@@ -37,9 +35,6 @@ class ScreenCapture():
 			# A moment is a list of frames
 		self._current_moment = None
 		self._last_moment = None
-
-			# YOLO
-		self._yolo_model = YOLO("../models/yolo11x-seg.pt")
 
 	##########################################################################################
 	# Releases resources
@@ -90,21 +85,16 @@ class ScreenCapture():
 		- If there are UI elements or text changes, mention them.
 		- If an action leads to a reaction, describe the sequence.
 		- Avoid assumptions, humor, or personal opinions—just provide an accurate visual analysis.
+
+		Summarize all of the frames at the end.
 		"""
 
 		messages = [{"role": "system", "content": SYSTEM_MESSAGE}]
 		content = [{"type": "text", "text": USER_MESSAGE}]
 		
+			# Ship all the frames to OpenAI
 		for idx, frame in enumerate(self._current_moment, start=1):
-				# If we didnt get an image for some reason, skip it
-			if frame["image"] is None:
-				print("Missing Frame!")
-				continue
-			
-				# Encode the image to base64 and ship it
-			buffer = io.BytesIO()
-			frame["image"].save(buffer, format="JPEG")
-			base64_image = base64.b64encode(buffer.getvalue()).decode("utf-8")
+			base64_image = self._convert_PIL_to_base64(frame["image"])
 
 			content.append({"type": "text", "text": f"Frame {idx}:"})
 			content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{base64_image}"}})
@@ -122,6 +112,11 @@ class ScreenCapture():
 			response = response.choices[0].message.content
 			print("Moment description:", response)
 
+				# Find the summary and return it
+			summary_idx = response.find("**Summary:**")
+			summary_idx = response.find("\n", summary_idx)
+			response = response[summary_idx:]
+
 		except Exception as e:
 			return f"Error: {e}"
 		
@@ -133,41 +128,53 @@ class ScreenCapture():
 	def get_hovered_object(self):
 		print("Checking for hovered object...")
 
-			# Ask YOLO for object classification + bounding boxes
-		results = self._yolo_model.predict(self._last_captured_frame["image"], save=True)
-		image_description = None
-			# Loop through the boxes
-		for result in results:
-			for box in result.boxes:
-				x1, y1, x2, y2 = map(int, box.xyxy[0])
-				mouse_x = self._last_captured_frame["mouse_pos"].x
-				mouse_y = self._last_captured_frame["mouse_pos"].y
+		SYSTEM_MESSAGE = f"""
+		You are an AI vision assistant designed to analyze images and identify objects within them.
+		The user will provide a screenshot containing a cursor marker that marks a specific point of interest. 
+		The cursor marker is a red circle with a cyan cross.
 
-					# Check if mouse is in bounding box
-				if x1 <= mouse_x <= x2 and y1 <= mouse_y <= y2:
-						# Get name of object
-					class_id = int(box.cls[0])
-					class_name = self._yolo_model.names[class_id] 
+		Your goal is to:
+		Identify the object directly under or closest to the cursor marker.
+		Describe the object in detail, including its shape, color, texture, and any visible text or symbols.
+		If the object is part of a user interface (UI), explain its function.
+		If the object is part of a game world, describe what it looks like and its possible use or significance.
+		If the object contains written text, such as a sign or billboard, say what is written.
+		If the cursor marker is placed ambiguously (e.g., between multiple objects), provide the most likely object based on its proximity to the dot.
+		Do not describe the entire image unless explicitly asked—only focus on the object marked by the cyan dot.
 
-						# Crop image and ship it to GPT
-					cropped_image = self._last_captured_frame["image"].crop((x1, y1, x2, y2))
-					cropped_image.show()
+		Always be concise but descriptive, providing useful context about what the object might represent.
+		"""
+		USER_MESSAGE = f"""
+		This is a screenshot of a game or application. A cursor marker has been placed on the object I am selecting. 
+		Identify the object directly under or closest to the cursor marker and describe it in detail.
+		"""
 
-						# Describe the cropped image
-					try:
-						image_description = self._describe_image(cropped_image)
-					except Exception as e:
-						return f"Error: {e}"
+		messages = [{"role": "system", "content": SYSTEM_MESSAGE}]
+		content = [{"type": "text", "text": USER_MESSAGE}]
 
-					break
+		image = self._last_captured_frame["image"]
+		mouse_pos = self._last_captured_frame["mouse_pos"]
 
-		if image_description is None:
-			return "No object found"
-		
-		if class_name:
-			image_description += f"\nThe object is: {class_name}"
+			# Paint a cursor marker
+		image = self._add_circle_to_image(image, mouse_pos.x, mouse_pos.y)
+		image = self._add_crosshair_to_image(image, mouse_pos.x, mouse_pos.y)
 
-		return image_description
+		base64_image = self._convert_PIL_to_base64(image)
+		content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{base64_image}"}})
+
+		try:
+			messages.append({"role": "user", "content": content})
+			response = self._openai.chat.completions.create(
+				model=self._model,
+				messages=messages,
+				temperature=self._temperature,
+				max_tokens=1000
+				)
+			response = response.choices[0].message.content
+			print("Hovered object:", response)
+			return response
+		except Exception as e:
+			return f"Error: {e}"
 
 	##########################################################################################
 	# Asks GPT to describe the image
@@ -201,12 +208,36 @@ class ScreenCapture():
 			return response
 		except Exception as e:
 			return f"Error: {e}"
+		
+
+	##########################################################################################
+	# Helper function, adds a filled circle to the given location to a PIL image
+	##########################################################################################
+	def _add_circle_to_image(self, image, x, y, color="red", dot_radius=7):
+		x1 = np.max([x - dot_radius, 0])
+		y1 = np.max([y - dot_radius, 0])
+		x2 = np.min([x + dot_radius, 1919])
+		y2 = np.min([y + dot_radius, 1079])
+
+		draw = ImageDraw.Draw(image)
+		draw.ellipse((x1, y1, x2, y2), fill=color)
+
+		return image
+	
+	##########################################################################################
+	# Helper function, adds a crosshair to the given location to a PIL image
+	##########################################################################################
+	def _add_crosshair_to_image(self, image, x, y, color="cyan", size=10, thickness=4):
+		draw = ImageDraw.Draw(image)
+		draw.line([(x - size, y), (x + size, y)], fill=color, width=thickness)
+		draw.line([(x, y - size), (x, y + size)], fill=color, width=thickness)
+
+		return image
 
 	##########################################################################################
 	# Helper function, converts PIL image to base64 text
 	##########################################################################################
 	def _convert_PIL_to_base64(self, image):
-		print("Converting")
 		buffer = io.BytesIO()
 		image.save(buffer, format="JPEG")
 		return base64.b64encode(buffer.getvalue()).decode("utf-8")
@@ -217,7 +248,6 @@ class ScreenCapture():
 	##########################################################################################
 	async def _capture_moment(self):
 		while True:
-				# Take a screenshot every half-second
 			res = await asyncio.gather(self._capture(), asyncio.sleep(1.0/self._moment_length))
 			frame = res[0]
 
@@ -236,7 +266,6 @@ class ScreenCapture():
 	##########################################################################################
 	async def _capture(self):
 		screen_cap = self._cam.grab()
-		print("captured frame!!")
 
 			# If dxcam returns None, that means the last frame is exactly the same as the last one
 		if screen_cap is not None:
@@ -246,7 +275,7 @@ class ScreenCapture():
 		return self._last_captured_frame
 
 ##########################################################################################
-# Main Driver
+# Testing
 ##########################################################################################
 async def test_hovered_object(screen_capture):
 	print(screen_capture.get_hovered_object())

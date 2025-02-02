@@ -50,10 +50,13 @@ class GPTClient:
 
 	##########################################################################################
     # Remove the last message from the conversation
+    #  - offset is how far from the last element
     ##########################################################################################
-    def remove_last_message(self):
-        if self._messages:
+    def remove_last_message(self, offset=0):
+        if self._messages and offset == 0:
             self._messages.pop()
+        else:
+            self._messages.remove(len(self._messages) - offset - 1)
 
 	##########################################################################################
     # Makes an async API call using the current messages and retrieves the response, 
