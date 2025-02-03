@@ -76,10 +76,10 @@ class YutoKun():
 			# If we're asking him to describe the scene
 		elif message_type == "describe_scene":
 			self._say_thinking_phrase()
-			response = self._screen_capture.get_moment_description()
+			description = self._screen_capture.get_last_moment_description()
 
 				# Give yuto the moment description and ask for a response
-			self._gpt_client.add_user_message("This is what you see:\n" + response)
+			self._gpt_client.add_user_message("This is what you see on my screen:\n" + description["summary"])
 			self._gpt_client.add_user_message(transcript_text)
 			response = self._gpt_client.get_response()
 
@@ -188,14 +188,9 @@ class YutoKun():
 ##########################################################################################
 async def main():
 	yuto_kun = YutoKun()
+
 	await yuto_kun.start()
-
-	while True:
-		try:
-			await yuto_kun.run()
-		except KeyboardInterrupt:
-			print("\nKeyboard interrupt received. Exiting...")
-
+	await yuto_kun.run()
 	await yuto_kun.stop()
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ import os
 class GPTClient:
     def __init__(self, 
     	         api_key = os.environ.get("OPENAI_API_KEY"), 
-    	         model = "gpt-4o-mini-2024-07-18", 
+    	         model = "gpt-4o-mini", 
     	         temperature:float = 0.7):
 
         self._api_key = api_key
