@@ -1,4 +1,4 @@
-from openai import AsyncOpenAI
+import google.generativeai as genai
 import dxcam
 from PIL import Image, ImageDraw
 import numpy as np
@@ -8,6 +8,7 @@ import asyncio
 import pyautogui
 import helpers
 import time
+import os
 
 ##########################################################################################
 # ScreenCapture
@@ -18,17 +19,17 @@ import time
 ##########################################################################################
 class ScreenCapture():
 	def __init__(self,
-			  	 model="gpt-4o",
 				 device_idx=0, 
 				 temperature=1.0,  
 				 moment_length=3,       # How many frames in a single moment
-				 seconds_per_moment=5): # How many seconds is a moment?
+				 seconds_per_moment=4): # How many seconds is a moment?
 		
 			# Open up resources needed
 		self._temperature = temperature
-		self._model = model
 		self._cam = dxcam.create(device_idx=device_idx)
-		self._openai = AsyncOpenAI()
+		self._genai = genai.configure(api_key=os.environ.get("GEMINI_API_KEY"))
+		self._model = genai.GenerativeModel(model_name="gemini-2.0-flash-exp")
+
 		self._moment_length = moment_length
 		self._seconds_per_moment = seconds_per_moment
 
@@ -60,8 +61,9 @@ class ScreenCapture():
 	# Releases resources
 	##########################################################################################
 	async def stop(self):
-		self._cam.release()
-		await self._openai.close()
+		#self._cam.release()
+		#await self._genai.close()
+		pass
 
 	##########################################################################################
 	# Coroutine to be called every frame. Number of frames in a second dependns on self._moment_length
@@ -71,7 +73,6 @@ class ScreenCapture():
 			# A frame is a list of dictionary objects that contain:
 			# "image", "timestamp", "mouse_pos"
 		frames = []
-		
 
 			# Keep capturing frames until we have enough
 		while len(frames) < self._moment_length:
@@ -84,7 +85,6 @@ class ScreenCapture():
 			frames.append(frame)
 
 			# If we have enough screenshots, create a moment and get its description
-	
 		moment_description = await self._get_moment_description(frames)
 
 			# Put it in the list
@@ -138,9 +138,8 @@ class ScreenCapture():
 			return
 		
 		SYSTEM_MESSAGE = f"""
-		You are an AI vision model that analyzes sequences of images to provide an objective and detailed 
-		description of events occurring within a short time span. 
-		You will receive consecutive timestamped images taken within the timespan of approximately {self._seconds_per_moment} seconds.
+		You are an AI vision model that analyzes sequences of images to provide an objective and detailed description of events occurring within a short time span. 
+		You will receive {len(frames)} consecutive timestamped images taken within the timespan of approximately {self._seconds_per_moment} seconds.
 
 		Your goal is to:
 		- **Identify Movement & Actions:** Describe any noticeable motion, transitions, or object changes.
@@ -152,72 +151,47 @@ class ScreenCapture():
 		- **Accurate and Objective:** Avoid assumptions beyond what is visible.
 		- **Concise but Detailed:** Describe key details while avoiding unnecessary repetition.
 		- **Structured and Organized:** Break down each frame when necessary, but also summarize the most relevant changes.
+		- **Include timestamps:** Include timestamps of each frame in the response
 
 		**DO NOT:**
 		- Add humor, opinions, or personal interpretations.
 		- Speculate beyond visible information.
 		- Provide subjective analysis unless explicitly required by the context.
-		"""
-
-		USER_MESSAGE = f"""
-		Here are {len(frames)} consecutive timestamped images taken within {self._seconds_per_moment} seconds. 
-		Provide an **objective and structured** description of what is happening.
-
-		- Describe movement, transitions, or any significant changes.
-		- If there are UI elements or text changes, mention them.
-		- If an action leads to a reaction, describe the sequence.
-		- Avoid assumptions, humor, or personal opinions—just provide an accurate visual analysis.
 
 		Create a descriptive summary of events that occured. Put it at the end and label it as a summary.
 		"""
+		content = [SYSTEM_MESSAGE]
 
-		messages = [{"role": "system", "content": SYSTEM_MESSAGE}]
-		content = [{"type": "text", "text": USER_MESSAGE}]
-
-			# Ship all the frames to OpenAI
+			# Ship all the frames to Gemini
 		for idx, frame in enumerate(frames, start=1):
 			base64_image = self._convert_PIL_to_base64(frame["image"])
-
-				# Append frame number and timestamp
-			content.append({
-				"type": "text",
-				"text": f'Frame {idx} occurring at timestamp {frame["timestamp"]}:'
-			})
-
-				# Append actual image
-			content.append({
-				"type": "image_url", 
-				"image_url": {"url": f"data:image/jpeg;base64,{base64_image}", "detail": "low"}
-			})
+	
+			content.append(f'Frame {idx} occurring at timestamp {frame["timestamp"]}:')
+			content.append({'mime_type':'image/jpeg', 'data': base64_image})
 
 		#current_time = time.time()
 		print("Getting moment description...")
 		try:
-			messages.append({"role": "user", "content": content})
-			response = await self._openai.chat.completions.create(
-				model="gpt-4o-mini-2024-07-18",
-				messages=messages,
-				temperature=self._temperature,
-				max_tokens=5000
-				)
-			
-			response = response.choices[0].message.content
-			#print("Moment description:", response)
+			response = await self._model.generate_content_async(content)
+			description = response.text
+
+			#print("Moment description:", description)
 
 				# Find the summary
-			summary_idx = response.find("Summary")
-			summary_idx = response.find("\n", summary_idx)
-			summary = response[summary_idx:]
+			summary_idx = description.find("Summary")
+			summary_idx = description.find("\n", summary_idx)
+			summary = description[summary_idx:]
 
 				# Create the moment
 				# The moment's timestamp is when the first frame was captured
 			moment = {"timestamp": frames[0]["timestamp"],
-					  "description": response,
+					  "description": description,
 					  "summary": summary}
 
 		except Exception as e:
 			return f"Error: {e}"
 
+		#print(moment["description"])
 		#print("Time took to get moment description: ", time.time() - current_time)
 		return moment
 	
@@ -229,7 +203,7 @@ class ScreenCapture():
 			print("No last frame to find hovered object!")
 			return
 		
-		print("Checking for hovered object...")
+		#print("Checking for hovered object...")
 
 		SYSTEM_MESSAGE = f"""
 		You are an AI vision assistant designed to analyze images and identify objects within them.
@@ -253,8 +227,7 @@ class ScreenCapture():
 		Identify the object directly under or closest to the cursor marker and describe it in detail.
 		"""
 
-		messages = [{"role": "system", "content": SYSTEM_MESSAGE}]
-		content = [{"type": "text", "text": USER_MESSAGE}]
+		content = [SYSTEM_MESSAGE, USER_MESSAGE]
 
 		async with self._last_captured_frame_lock:
 			image = self._last_captured_frame["image"]
@@ -265,19 +238,14 @@ class ScreenCapture():
 		image = self._add_crosshair_to_image(image, mouse_pos.x, mouse_pos.y)
 
 		base64_image = self._convert_PIL_to_base64(image)
-		content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{base64_image}"}})
+		content.append({'mime_type':'image/jpeg', 'data': base64_image})
 
 		try:
-			messages.append({"role": "user", "content": content})
-			response = await self._openai.chat.completions.create(
-				model=self._model,
-				messages=messages,
-				temperature=self._temperature,
-				max_tokens=1000
-				)
-			response = response.choices[0].message.content
-			print("Hovered object:", response)
-			return response
+			response = await self._model.generate_content_async(content)
+			description = response.text
+
+			print("Hovered object:", description)
+			return description
 		except Exception as e:
 			return f"Error: {e}"
 
