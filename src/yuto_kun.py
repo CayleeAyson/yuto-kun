@@ -45,8 +45,8 @@ class YutoKun():
 	##########################################################################################
 	async def stop(self):
 		async with asyncio.TaskGroup() as tg:
-			tg.create_task(self._vtube_client.close_web_socket())
 			tg.create_task(self._screen_capture.stop())
+			tg.create_task(self._vtube_client.close_web_socket())
 
 		self._voice_recorder.stop()
 
@@ -79,7 +79,7 @@ class YutoKun():
 			description = self._screen_capture.get_last_moment_description()
 
 				# Give yuto the moment description and ask for a response
-			self._gpt_client.add_user_message("This is what you see on my screen:\n" + description["summary"])
+			self._gpt_client.add_user_message("Do not talk about frames or images. This is what you saw happen on my screen:\n" + description["summary"])
 			self._gpt_client.add_user_message(transcript_text)
 			response = self._gpt_client.get_response()
 
@@ -93,7 +93,6 @@ class YutoKun():
 				# Give yuto the moment description and ask for a response
 			self._gpt_client.add_user_message("This is what you see I'm hovering over:\n" + response)
 			self._gpt_client.add_user_message(transcript_text)
-
 			response = self._gpt_client.get_response()
 
 			self._gpt_client.add_assistant_message(response)
@@ -179,6 +178,9 @@ class YutoKun():
 		I am Twilli.
 		Twilli is your creator. She programmed you.
 		She is a videogame streamer who created you to play games and to entertain people.
+
+		**DO NOT:**
+		- Talk about frames in your responses
 		"""
 
 		self._gpt_client.add_system_message(prompt)

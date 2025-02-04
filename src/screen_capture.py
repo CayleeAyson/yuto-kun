@@ -1,4 +1,3 @@
-import google.generativeai as genai
 import dxcam
 from PIL import Image, ImageDraw
 import numpy as np
@@ -9,6 +8,8 @@ import pyautogui
 import helpers
 import time
 import os
+from google import genai
+from google.genai import types
 
 ##########################################################################################
 # ScreenCapture
@@ -22,13 +23,12 @@ class ScreenCapture():
 				 device_idx=0, 
 				 temperature=1.0,  
 				 moment_length=3,       # How many frames in a single moment
-				 seconds_per_moment=4): # How many seconds is a moment?
+				 seconds_per_moment=3): # How many seconds is a moment?
 		
 			# Open up resources needed
 		self._temperature = temperature
 		self._cam = dxcam.create(device_idx=device_idx)
-		self._genai = genai.configure(api_key=os.environ.get("GEMINI_API_KEY"))
-		self._model = genai.GenerativeModel(model_name="gemini-2.0-flash-exp")
+		self._genai =  genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
 
 		self._moment_length = moment_length
 		self._seconds_per_moment = seconds_per_moment
@@ -43,6 +43,9 @@ class ScreenCapture():
 			# "timestamp", "description" "summary"
 		self._moment_description_list = []
 		self._moment_description_list_lock = asyncio.Lock()
+
+			# The description of the current event
+		self._current_event_description = ""
 
 	##########################################################################################
 	# Starts resources
@@ -97,31 +100,29 @@ class ScreenCapture():
 	# Takes a screenshot of the screen and stores it in a PIL image. Returns the PIL image
 	##########################################################################################
 	async def _capture(self):
-		screen_cap = self._cam.grab()
-		#print("screencap")
-		timestamp = helpers.get_timestamp()
+		async with self._last_captured_frame_lock:
+			timestamp = helpers.get_timestamp()
+			screen_cap = self._cam.grab()
 
-			# If dxcam returns None, that means the last frame is exactly the same as the last one
-		if screen_cap is not None:
-			frame = {
-				"image": Image.fromarray(screen_cap, mode="RGB"),
-				"timestamp": timestamp,
-				"mouse_pos": pyautogui.position()}
-			
-			async with self._last_captured_frame_lock:
+				# If dxcam returns None, that means the last frame is exactly the same as the last one
+			if screen_cap is not None:
+				frame = {
+					"image": Image.fromarray(screen_cap, mode="RGB"),
+					"timestamp": timestamp,
+					"mouse_pos": pyautogui.position()}
+
 				self._last_captured_frame = frame
 
-			# Update timestamp even if it's the same frame
-		else:
-			async with self._last_captured_frame_lock:
+				# Update timestamp even if it's the same frame
+			else:
 				frame = {
 					"image": self._last_captured_frame["image"],
 					"timestamp": timestamp,
 					"mouse_pos": self._last_captured_frame["mouse_pos"]}
-				
+					
 				self._last_captured_frame = frame
 
-		return frame
+			return frame
 
 	##########################################################################################
 	# Grabs the last moment description
@@ -138,44 +139,92 @@ class ScreenCapture():
 			return
 		
 		SYSTEM_MESSAGE = f"""
-		You are an AI vision model that analyzes sequences of images to provide an objective and detailed description of events occurring within a short time span. 
-		You will receive {len(frames)} consecutive timestamped images taken within the timespan of approximately {self._seconds_per_moment} seconds.
+		You are a highly skilled analyst specializing in understanding events and user interactions depicted in computer screen captures, particularly gameplay and software interfaces. 
+		Your objective is to analyze sequences of screenshots and provide a detailed, step-by-step description of the events, user actions, 
+		and information presented on the screen within the captured timespan.
 
-		Your goal is to:
-		- **Identify Movement & Actions:** Describe any noticeable motion, transitions, or object changes.
-		- **Detect UI or Text Changes:** Note modifications in on-screen text, UI elements, notifications, or status bars.
-		- **Explain Cause and Effect:** If an action leads to a reaction, describe the sequence logically.
-		- **Track Environmental or Contextual Shifts:** If the setting or scene changes significantly, document what differs.
+		You will receive {len(frames)} consecutive timestamped screenshots taken within the timespan of approximately {self._seconds_per_moment} seconds.
 
-		Your response should be:
-		- **Accurate and Objective:** Avoid assumptions beyond what is visible.
-		- **Concise but Detailed:** Describe key details while avoiding unnecessary repetition.
-		- **Structured and Organized:** Break down each frame when necessary, but also summarize the most relevant changes.
-		- **Include timestamps:** Include timestamps of each frame in the response
+		**For each screenshot sequence, you will receive a series of `types.Content` objects. 
+		Each `types.Content` will contain an image part representing a frame and a text part that describes the frame number and the timestamp at which it occurred. 
+		Please pay close attention to these timestamps to understand the temporal progression of events and the timing of user actions.**
 
-		**DO NOT:**
-		- Add humor, opinions, or personal interpretations.
-		- Speculate beyond visible information.
-		- Provide subjective analysis unless explicitly required by the context.
+		For each sequence of screenshots you receive, please follow these instructions:
+		1. **Context: Computer Screen & Digital Interface:** 
+			Understand that you are analyzing screenshots of a computer screen, specifically showing gameplay, software interfaces, or other digital content.  
+			Interpret the visuals within this context. Do not attempt to interpret them as real-world scenes unless explicitly implied by the on-screen content (e.g., a video playing within the screenshot).
 
-		Create a descriptive summary of events that occured. Put it at the end and label it as a summary.
+		2. **Focus on UI Elements and Information:** 
+			Pay very close attention to User Interface (UI) elements, text, icons, menus, windows, and any other interactive elements visible on the screen. 
+			These are crucial for understanding the events and user actions.  
+
+			Specifically, identify and describe:
+				* **UI Changes:** Note any changes in the appearance, position, or state of UI elements across the sequence 
+					(e.g., menus opening/closing, buttons being pressed, windows appearing/disappearing, text updates).
+
+				* **Text Content:**  Read and interpret all text visible on the screen, including game text, menu items, file names, notifications, 
+					error messages, scores, health bars, resource indicators, etc.  Text is vital information.
+
+				* **Icons and Symbols:**  Identify and interpret icons and symbols.  If possible, infer their meaning based on context 
+					(e.g., health icons, inventory icons, status indicators).
+
+				* **Active Elements:**  Identify elements that appear to be interactive or currently in focus 
+					(e.g., highlighted buttons, selected menu items, cursor position if visible and relevant).
+
+		3. **Gameplay and User Actions (Infer and Describe):**  
+			When analyzing gameplay screenshots, infer and describe likely user actions based on the changes on screen.  
+			
+			Consider:
+				* **Game Events:** Describe the events occurring within the game world as depicted on screen.
+				* **Player Actions (Inferred):** Based on UI changes and game events, infer what actions the user (player) is likely taking 
+					(e.g., navigating menus, selecting options, using abilities, moving in the game world, interacting with objects). 
+					Be explicit about these being *inferred* actions.
+				* **Game State Changes:** Track changes in game state as reflected in UI elements (e.g., health decreasing, score increasing, inventory items changing, level progression).
+
+		4. **Output Format:** 
+			Present your analysis in a clear, step-by-step narrative, chronologically describing the events and information displayed in each screenshot and the transitions between them.  
+
+			Structure your output to clearly separate:
+				* **UI Element Descriptions:**  Describe changes and information presented by UI elements.
+				* **Inferred User Actions:**  Explicitly state your interpretation of likely user actions.
+				* **Game Events (if applicable):** Describe events happening within the game world.
+
+		5. **Be Precise and Detail-Oriented:**  
+			Provide as much detail as possible about what is visible and changing on the screen.
+			Focus on concrete visual information and avoid making assumptions beyond what is reasonably inferable from the screenshots themselves.
+			If something is ambiguous, state the ambiguity and describe possible interpretations based on the visual evidence.
+
+		6. **Sequence is Crucial for Interaction Flow:**  
+			Remember the sequence represents a flow of user interaction and events unfolding on the screen. 
+			Emphasize the transitions and changes *between* screenshots to understand the progression of actions and information.
+
+		7. **Summarize:**
+			Summarize the events taking place.
 		"""
-		content = [SYSTEM_MESSAGE]
+		content = []
 
 			# Ship all the frames to Gemini
 		for idx, frame in enumerate(frames, start=1):
 			base64_image = self._convert_PIL_to_base64(frame["image"])
-	
-			content.append(f'Frame {idx} occurring at timestamp {frame["timestamp"]}:')
-			content.append({'mime_type':'image/jpeg', 'data': base64_image})
+			image_part = types.Part.from_bytes(data=base64_image, mime_type='image/jpeg')
 
-		#current_time = time.time()
+			text_description = f'Frame {idx} occurring at timestamp {frame["timestamp"]}:'
+			text_part = types.Part.from_text(text=text_description) 
+
+			content.append(types.Content(role="user", parts=[text_part, image_part]))
+			
+		current_time = time.time()
 		print("Getting moment description...")
 		try:
-			response = await self._model.generate_content_async(content)
+			response = await self._genai.aio.models.generate_content(
+				model="gemini-1.5-flash-8b",
+				contents=content,
+				config=types.GenerateContentConfig(system_instruction=SYSTEM_MESSAGE)
+				)
+			description = response.text
 			description = response.text
 
-			#print("Moment description:", description)
+			print("Moment description:", description)
 
 				# Find the summary
 			summary_idx = description.find("Summary")
@@ -189,10 +238,11 @@ class ScreenCapture():
 					  "summary": summary}
 
 		except Exception as e:
+			print(f"Error: {e}")
 			return f"Error: {e}"
 
-		#print(moment["description"])
-		#print("Time took to get moment description: ", time.time() - current_time)
+		print(moment["description"])
+		print("Time took to get moment description: ", time.time() - current_time)
 		return moment
 	
 	##########################################################################################
@@ -227,7 +277,7 @@ class ScreenCapture():
 		Identify the object directly under or closest to the cursor marker and describe it in detail.
 		"""
 
-		content = [SYSTEM_MESSAGE, USER_MESSAGE]
+		content = [USER_MESSAGE]
 
 		async with self._last_captured_frame_lock:
 			image = self._last_captured_frame["image"]
@@ -238,15 +288,21 @@ class ScreenCapture():
 		image = self._add_crosshair_to_image(image, mouse_pos.x, mouse_pos.y)
 
 		base64_image = self._convert_PIL_to_base64(image)
-		content.append({'mime_type':'image/jpeg', 'data': base64_image})
+		content.append(types.Part.from_bytes(data=base64_image, mime_type='image/jpeg'))
 
 		try:
-			response = await self._model.generate_content_async(content)
+			response = await self._genai.aio.models.generate_content(
+				model="gemini-1.5-flash-8b",
+				contents=content,
+				config=types.GenerateContentConfig(system_instruction=SYSTEM_MESSAGE)
+				)
 			description = response.text
 
 			print("Hovered object:", description)
 			return description
+
 		except Exception as e:
+			print(f"Error: {e}")
 			return f"Error: {e}"
 
 	##########################################################################################
