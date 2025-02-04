@@ -22,7 +22,7 @@ class ScreenCapture():
 	def __init__(self,
 				 device_idx=0, 
 				 temperature=1.0,  
-				 moment_length=3,       # How many frames in a single moment
+				 moment_length=12,       # How many frames in a single moment
 				 seconds_per_moment=3): # How many seconds is a moment?
 		
 			# Open up resources needed
@@ -57,7 +57,7 @@ class ScreenCapture():
 	# Run coroutines
 	##########################################################################################
 	async def run(self):
-		capture_task = asyncio.create_task(helpers.run_periodically(self._capture_moment, self._seconds_per_moment))
+		capture_task = asyncio.create_task(helpers.run_periodically(self._capture_moment, 20))
 		await capture_task
 
 	##########################################################################################
@@ -86,6 +86,7 @@ class ScreenCapture():
 				# Append the frame to the frames list
 			frame = res[0]
 			frames.append(frame)
+			print("captured frame!")
 
 			# If we have enough screenshots, create a moment and get its description
 		moment_description = await self._get_moment_description(frames)
@@ -139,67 +140,28 @@ class ScreenCapture():
 			return
 		
 		SYSTEM_MESSAGE = f"""
-		You are a highly skilled analyst specializing in understanding events and user interactions depicted in computer screen captures, particularly gameplay and software interfaces. 
-		Your objective is to analyze sequences of screenshots and provide a detailed, step-by-step description of the events, user actions, 
-		and information presented on the screen within the captured timespan.
+		You are a highly skilled visual analyst. Your task is to provide a concise summary of the events depicted in computer screen capture sequences.
+		Your objective is to analyze sequences of screenshots and provide a summary of the events, user actions, and information presented on the screen within the captured timespan.
 
-		You will receive {len(frames)} consecutive timestamped screenshots taken within the timespan of approximately {self._seconds_per_moment} seconds.
+		You will receive {len(frames)} consecutive timestamped screenshots.
 
-		**For each screenshot sequence, you will receive a series of `types.Content` objects. 
-		Each `types.Content` will contain an image part representing a frame and a text part that describes the frame number and the timestamp at which it occurred. 
-		Please pay close attention to these timestamps to understand the temporal progression of events and the timing of user actions.**
+		**Instructions:**
 
-		For each sequence of screenshots you receive, please follow these instructions:
-		1. **Context: Computer Screen & Digital Interface:** 
-			Understand that you are analyzing screenshots of a computer screen, specifically showing gameplay, software interfaces, or other digital content.  
-			Interpret the visuals within this context. Do not attempt to interpret them as real-world scenes unless explicitly implied by the on-screen content (e.g., a video playing within the screenshot).
+		1. Analyze the provided sequence of screenshots to understand the events, user actions, and information displayed on the screen over time.
+		2. Based on your analysis, provide a concise summary of the key events that occurred in the sequence.
 
-		2. **Focus on UI Elements and Information:** 
-			Pay very close attention to User Interface (UI) elements, text, icons, menus, windows, and any other interactive elements visible on the screen. 
-			These are crucial for understanding the events and user actions.  
+		**Output Format:**
+		Provide at least a single paragraph summarizing the sequence of events. Be as descriptive and concise as possible.
 
-			Specifically, identify and describe:
-				* **UI Changes:** Note any changes in the appearance, position, or state of UI elements across the sequence 
-					(e.g., menus opening/closing, buttons being pressed, windows appearing/disappearing, text updates).
+		**Context:** Computer Screen & Digital Interface (gameplay, UI).
+		**Detail Level:** Focus on summarizing every event and change.
+		**Sequence:** Pay attention to the temporal progression of events across the sequence.
 
-				* **Text Content:**  Read and interpret all text visible on the screen, including game text, menu items, file names, notifications, 
-					error messages, scores, health bars, resource indicators, etc.  Text is vital information.
-
-				* **Icons and Symbols:**  Identify and interpret icons and symbols.  If possible, infer their meaning based on context 
-					(e.g., health icons, inventory icons, status indicators).
-
-				* **Active Elements:**  Identify elements that appear to be interactive or currently in focus 
-					(e.g., highlighted buttons, selected menu items, cursor position if visible and relevant).
-
-		3. **Gameplay and User Actions (Infer and Describe):**  
-			When analyzing gameplay screenshots, infer and describe likely user actions based on the changes on screen.  
-			
-			Consider:
-				* **Game Events:** Describe the events occurring within the game world as depicted on screen.
-				* **Player Actions (Inferred):** Based on UI changes and game events, infer what actions the user (player) is likely taking 
-					(e.g., navigating menus, selecting options, using abilities, moving in the game world, interacting with objects). 
-					Be explicit about these being *inferred* actions.
-				* **Game State Changes:** Track changes in game state as reflected in UI elements (e.g., health decreasing, score increasing, inventory items changing, level progression).
-
-		4. **Output Format:** 
-			Present your analysis in a clear, step-by-step narrative, chronologically describing the events and information displayed in each screenshot and the transitions between them.  
-
-			Structure your output to clearly separate:
-				* **UI Element Descriptions:**  Describe changes and information presented by UI elements.
-				* **Inferred User Actions:**  Explicitly state your interpretation of likely user actions.
-				* **Game Events (if applicable):** Describe events happening within the game world.
-
-		5. **Be Precise and Detail-Oriented:**  
-			Provide as much detail as possible about what is visible and changing on the screen.
-			Focus on concrete visual information and avoid making assumptions beyond what is reasonably inferable from the screenshots themselves.
-			If something is ambiguous, state the ambiguity and describe possible interpretations based on the visual evidence.
-
-		6. **Sequence is Crucial for Interaction Flow:**  
-			Remember the sequence represents a flow of user interaction and events unfolding on the screen. 
-			Emphasize the transitions and changes *between* screenshots to understand the progression of actions and information.
-
-		7. **Summarize:**
-			Summarize the events taking place.
+		1. Understand that you are analyzing screenshots of a computer screen, specifically showing gameplay, software interfaces, or other digital content. Interpret the visuals within this context.
+		2. Pay attention to User Interface (UI) elements, text, icons, menus, windows, and other interactive elements visible on the screen to understand events and user actions.
+		3. When analyzing gameplay screenshots, consider game events, player actions, and game state changes.
+		4. Emphasize the transitions and changes *between* screenshots to understand the progression of actions and information.
+		5. You may include any speculations on what the user is doing or trying to do and on what is happening.
 		"""
 		content = []
 
@@ -211,20 +173,18 @@ class ScreenCapture():
 			text_description = f'Frame {idx} occurring at timestamp {frame["timestamp"]}:'
 			text_part = types.Part.from_text(text=text_description) 
 
+			print("Appending frame", {idx})
 			content.append(types.Content(role="user", parts=[text_part, image_part]))
-			
+
 		current_time = time.time()
 		print("Getting moment description...")
 		try:
 			response = await self._genai.aio.models.generate_content(
-				model="gemini-1.5-flash-8b",
+				model="gemini-2.0-flash-exp",
 				contents=content,
 				config=types.GenerateContentConfig(system_instruction=SYSTEM_MESSAGE)
 				)
 			description = response.text
-			description = response.text
-
-			print("Moment description:", description)
 
 				# Find the summary
 			summary_idx = description.find("Summary")
