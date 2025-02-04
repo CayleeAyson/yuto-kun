@@ -10,6 +10,8 @@ import time
 import os
 from google import genai
 from google.genai import types
+from collections import deque
+import image_analysis as ima
 
 ##########################################################################################
 # ScreenCapture
@@ -20,23 +22,37 @@ from google.genai import types
 ##########################################################################################
 class ScreenCapture():
 	def __init__(self,
-				 device_idx=0, 
-				 temperature=1.0,  
-				 moment_length=12,       # How many frames in a single moment
-				 seconds_per_moment=3): # How many seconds is a moment?
+				 device_idx=0,             # Device we're capturing. 0 is main monitor.
+				 capture_fps=4,            # How many frames we capture per second
+				 max_frames_per_moment=16, # Maximum frames in a moment
+				 buffer_length=60,  	   # How many frames are we storing for conte
+				 event_cooldown=12):        # How many frames after a moment is created until we can make another one
 		
 			# Open up resources needed
-		self._temperature = temperature
 		self._cam = dxcam.create(device_idx=device_idx)
 		self._genai =  genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
 
-		self._moment_length = moment_length
-		self._seconds_per_moment = seconds_per_moment
+		self._capture_fps = capture_fps
+		self._max_frames_per_moment = max_frames_per_moment
+		self._buffer_length = buffer_length
+		self._event_cooldown = event_cooldown
 
 			# A frame is a list of dictionary objects that contain:
 			# "image", "timestamp", "mouse_pos"
 		self._last_captured_frame = None
-		self._last_captured_frame_lock = asyncio.Lock()
+
+			# Rolling buffer. Automatically deletes old frames when max_len is hit.
+		self._frame_buffer = deque(maxlen=buffer_length)
+		self._frame_buffer_lock = asyncio.Lock()
+
+			# Relating to event capturing
+		self._frames_past_event = 0
+		self._num_frames_recorded = 0
+		self._is_event_active = False
+		self._event_start_frame = None
+		self._event_end_frame = None
+		self._event_lock = asyncio.Lock()
+		self._event_cooldown_frames = 0
 
 			# A list of moment descriptions
 			# A frame is a list of dictionary objects that contain:
@@ -57,8 +73,8 @@ class ScreenCapture():
 	# Run coroutines
 	##########################################################################################
 	async def run(self):
-		capture_task = asyncio.create_task(helpers.run_periodically(self._capture_moment, 20))
-		await capture_task
+		async with asyncio.TaskGroup() as tg:
+			tg.create_task(helpers.run_periodically(self._capture, 1.0/self._capture_fps))
 
 	##########################################################################################
 	# Releases resources
@@ -69,42 +85,15 @@ class ScreenCapture():
 		pass
 
 	##########################################################################################
-	# Coroutine to be called every frame. Number of frames in a second dependns on self._moment_length
-	#  - See: https://stackoverflow.com/questions/37512182/how-can-i-periodically-execute-a-function-with-asyncio
-	##########################################################################################
-	async def _capture_moment(self):
-			# A frame is a list of dictionary objects that contain:
-			# "image", "timestamp", "mouse_pos"
-		frames = []
-
-			# Keep capturing frames until we have enough
-		while len(frames) < self._moment_length:
-				# Capture a frame, and then wait a set time
-			time_between_frames = (1.0/self._moment_length) * self._seconds_per_moment
-			res = await asyncio.gather(self._capture(), asyncio.sleep(time_between_frames))
-			
-				# Append the frame to the frames list
-			frame = res[0]
-			frames.append(frame)
-			print("captured frame!")
-
-			# If we have enough screenshots, create a moment and get its description
-		moment_description = await self._get_moment_description(frames)
-
-			# Put it in the list
-		async with self._moment_description_list_lock:
-			self._moment_description_list.append(moment_description)
-
-		#print("Moment Description:\n", moment_description)
-
-	##########################################################################################
 	# Takes a screenshot of the screen and stores it in a PIL image. Returns the PIL image
+	# Currently overrides dxcam's empty frame when nothings changed. 
+	# Maybe incorporate that later
 	##########################################################################################
 	async def _capture(self):
-		async with self._last_captured_frame_lock:
-			timestamp = helpers.get_timestamp()
-			screen_cap = self._cam.grab()
+		timestamp = helpers.get_timestamp()
+		screen_cap = self._cam.grab()
 
+		async with self._frame_buffer_lock:
 				# If dxcam returns None, that means the last frame is exactly the same as the last one
 			if screen_cap is not None:
 				frame = {
@@ -123,7 +112,97 @@ class ScreenCapture():
 					
 				self._last_captured_frame = frame
 
-			return frame
+			self._frame_buffer.append(frame)
+
+		await self._check_for_event()
+
+	##########################################################################################
+	# Coroutine to be called every frame capture. Checks if there's an event and then
+	# records the frames as a single event
+	##########################################################################################
+	async def _check_for_event(self):
+			# Need at least two frames to check for event
+		if len(self._frame_buffer) < 2:
+			return
+
+			# Wait until event 
+		if self._event_cooldown_frames > 0:
+			self._event_cooldown_frames -= 1
+			#print("event cooldown:", self._event_cooldown_frames)
+			return
+		
+			# Grab last two frames
+		async with self._frame_buffer_lock:
+			current_frame = self._frame_buffer[-1]
+			last_frame = self._frame_buffer[-2]
+
+			# Histogram difference
+		hist_diff = ima.color_histogram_difference(current_frame["image"], last_frame["image"])
+
+			# Normalizing between 0, 50000 because testing showed that it was about the maximum value
+		edge_change = ima.edge_feature_change(current_frame["image"], last_frame["image"])
+		edge_change = helpers.normalize(edge_change, 0, 50000)
+
+			# Calculate combined event score
+		HIST_WEIGHT = 1.0
+		EDGE_WEIGHT = 1.0
+		combined_event_score = (HIST_WEIGHT * hist_diff) + (EDGE_WEIGHT * edge_change)
+		#print("Checking for event score:", {combined_event_score})
+
+		EVENT_SCORE_START_THRESHOLD = 0.6
+		EVENT_SCORE_END_THRESHOLD = 0.1
+
+		NUM_BORDER_FRAMES = 4
+
+			# Make sure other tasks can't interfere while we're checking frames
+			# Probably unnecessary tbh
+		async with self._event_lock:
+				# If we're not already in an event
+			if self._is_event_active is False:
+					# If we reached the threshold, and the frames past event is not 0,
+					# then no event is taking place and we can start one
+				if combined_event_score >= EVENT_SCORE_START_THRESHOLD and self._frames_past_event == 0:
+					self._is_event_active = True
+					self._event_start_frame = last_frame
+					print("Event Triggered! ")
+
+					# If the event ended and we still need to get more frames, keep going
+				elif 1 <= self._frames_past_event <= NUM_BORDER_FRAMES:
+					#print("Getting border frame... ")
+					self._frames_past_event += 1
+
+					# If we've reached the number of border frames, then we can finalize and create a moment
+				elif self._frames_past_event > NUM_BORDER_FRAMES:
+			
+						# Get indices of our moment.
+					async with self._frame_buffer_lock:
+						left_idx = self._frame_buffer.index(self._event_start_frame) - NUM_BORDER_FRAMES
+						right_idx = self._frame_buffer.index(self._event_end_frame) + NUM_BORDER_FRAMES
+
+							# Clamp to make sure we aren't out of bounds
+						left_idx = max(0, left_idx)
+						right_idx = min(self._buffer_length-1, right_idx)
+
+						subset = list(self._frame_buffer)[left_idx:right_idx]
+						print("Creating moment with", {len(subset)}, "frames!")
+						helpers.fire_and_forget(self._get_moment_description, subset)
+
+							# Reset 
+						self._frames_past_event = 0
+						self._event_start_frame = None
+						self._event_end_frame = None
+
+						self._event_cooldown_frames = self._event_cooldown
+
+				# If we are in an event
+			elif self._is_event_active is True:
+					# If we've fallen below the threshold, or if we've hit the frame limit,
+					# End the event, and start counting until we got our next border frames
+				if combined_event_score <= EVENT_SCORE_END_THRESHOLD or self._num_frames_recorded >= self._max_frames_per_moment:
+					self._is_event_active = False
+					self._event_end_frame = current_frame
+					self._frames_past_event = 1
+					print("Event ended!")
 
 	##########################################################################################
 	# Grabs the last moment description
@@ -173,7 +252,7 @@ class ScreenCapture():
 			text_description = f'Frame {idx} occurring at timestamp {frame["timestamp"]}:'
 			text_part = types.Part.from_text(text=text_description) 
 
-			print("Appending frame", {idx})
+			#print("Appending frame", {idx})
 			content.append(types.Content(role="user", parts=[text_part, image_part]))
 
 		current_time = time.time()
@@ -186,24 +265,17 @@ class ScreenCapture():
 				)
 			description = response.text
 
-				# Find the summary
-			summary_idx = description.find("Summary")
-			summary_idx = description.find("\n", summary_idx)
-			summary = description[summary_idx:]
-
 				# Create the moment
 				# The moment's timestamp is when the first frame was captured
 			moment = {"timestamp": frames[0]["timestamp"],
-					  "description": description,
-					  "summary": summary}
+					  "description": description}
 
 		except Exception as e:
 			print(f"Error: {e}")
-			return f"Error: {e}"
 
 		print(moment["description"])
 		print("Time took to get moment description: ", time.time() - current_time)
-		return moment
+		
 	
 	##########################################################################################
 	# Asks GPT what object we're hovering over

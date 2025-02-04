@@ -1,5 +1,6 @@
 import asyncio
 import datetime
+import numpy as np
 
 _active_background_tasks = set()
 
@@ -32,6 +33,13 @@ async def run_periodically(coroutine, period_length, *args, **kwargs):
             delay = 0  # We’re behind schedule, so sleep for 0 seconds 
 
         await asyncio.sleep(delay)
+
+##########################################################################################
+# Normalizes a value in a range
+# Normalize, clamp between 0, 1, and add +1e-9 to avoid div by zero
+##########################################################################################
+def normalize(value, min_val, max_val):
+    return max(0, min(1, (value - min_val) / (max_val - min_val + 1e-9)))
 
 ##########################################################################################
 # Get timestamps and outputs in format:
