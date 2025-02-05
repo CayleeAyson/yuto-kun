@@ -12,6 +12,7 @@ from google import genai
 from google.genai import types
 from collections import deque
 import image_analysis as ima
+import sys
 
 ##########################################################################################
 # ScreenCapture
@@ -26,11 +27,11 @@ class ScreenCapture():
 				 capture_fps=4,            # How many frames we capture per second
 				 max_frames_per_moment=16, # Maximum frames in a moment
 				 buffer_length=60,  	   # How many frames are we storing for conte
-				 event_cooldown=12):        # How many frames after a moment is created until we can make another one
+				 event_cooldown=12):       # How many frames after a moment is created until we can make another one
 		
 			# Open up resources needed
 		self._cam = dxcam.create(device_idx=device_idx)
-		self._genai =  genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
+		self._genai = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
 
 		self._capture_fps = capture_fps
 		self._max_frames_per_moment = max_frames_per_moment
@@ -80,9 +81,7 @@ class ScreenCapture():
 	# Releases resources
 	##########################################################################################
 	async def stop(self):
-		#self._cam.release()
-		#await self._genai.close()
-		pass
+		self._cam.release()
 
 	##########################################################################################
 	# Takes a screenshot of the screen and stores it in a PIL image. Returns the PIL image
@@ -99,8 +98,8 @@ class ScreenCapture():
 				frame = {
 					"image": Image.fromarray(screen_cap, mode="RGB"),
 					"timestamp": timestamp,
-					"mouse_pos": pyautogui.position()}
-
+					"mouse_pos": pyautogui.position()
+					}
 				self._last_captured_frame = frame
 
 				# Update timestamp even if it's the same frame
@@ -108,8 +107,8 @@ class ScreenCapture():
 				frame = {
 					"image": self._last_captured_frame["image"],
 					"timestamp": timestamp,
-					"mouse_pos": self._last_captured_frame["mouse_pos"]}
-					
+					"mouse_pos": self._last_captured_frame["mouse_pos"]
+					}
 				self._last_captured_frame = frame
 
 			self._frame_buffer.append(frame)
@@ -141,7 +140,7 @@ class ScreenCapture():
 
 			# Normalizing between 0, 50000 because testing showed that it was about the maximum value
 		edge_change = ima.edge_feature_change(current_frame["image"], last_frame["image"])
-		edge_change = helpers.normalize(edge_change, 0, 50000)
+		edge_change = helpers.normalize(edge_change, 0, 40000)
 
 			# Calculate combined event score
 		HIST_WEIGHT = 1.0
@@ -219,8 +218,12 @@ class ScreenCapture():
 			return
 		
 		SYSTEM_MESSAGE = f"""
-		You are a highly skilled visual analyst. Your task is to provide a concise summary of the events depicted in computer screen capture sequences.
-		Your objective is to analyze sequences of screenshots and provide a summary of the events, user actions, and information presented on the screen within the captured timespan.
+		You are a highly skilled visual analyst and event classifier. Your task is to provide a concise summary of the events depicted in computer screen capture sequences AND classify the noteworthiness and type of these events.
+
+		Your objective is to analyze sequences of screenshots and:
+		1. **Summarize the events**, user actions, and information presented on the screen within the captured timespan.
+		2. **Classify the noteworthiness** of the summarized event.
+		3. **Categorize the event type(s)**.
 
 		You will receive {len(frames)} consecutive timestamped screenshots.
 
@@ -228,23 +231,77 @@ class ScreenCapture():
 
 		1. Analyze the provided sequence of screenshots to understand the events, user actions, and information displayed on the screen over time.
 		2. Based on your analysis, provide a concise summary of the key events that occurred in the sequence.
-
-		**Output Format:**
-		Provide at least a single paragraph summarizing the sequence of events. Be as descriptive and concise as possible.
-
+		3. **Classify the noteworthiness of the summarized event** on a scale of 1 to 5, where 1 is 'not noteworthy' and 5 is 'highly noteworthy'.
+		4. **Categorize the event into one or more relevant event types** from the following list: 'Gameplay Event', 'Chat Interaction', 'VTuber Action', 'Story/Lore Event', 'Technical Event', 'Donation/Subscription', 'Glitch/Unexpected', 'Other'. You can add more specific subtypes within these categories if relevant (e.g., 'Gameplay Event - Quest Completion').
+		
 		**Context:** Computer Screen & Digital Interface (gameplay, UI).
 		**Detail Level:** Focus on summarizing every event and change.
 		**Sequence:** Pay attention to the temporal progression of events across the sequence.
+		**Noteworthiness Scale:** 1 (Not Noteworthy) - 5 (Highly Noteworthy). Consider factors like user interaction significance, plot progression, novelty, emotional impact.
 
 		1. Understand that you are analyzing screenshots of a computer screen, specifically showing gameplay, software interfaces, or other digital content. Interpret the visuals within this context.
 		2. Pay attention to User Interface (UI) elements, text, icons, menus, windows, and other interactive elements visible on the screen to understand events and user actions.
 		3. When analyzing gameplay screenshots, consider game events, player actions, and game state changes.
 		4. Emphasize the transitions and changes *between* screenshots to understand the progression of actions and information.
 		5. You may include any speculations on what the user is doing or trying to do and on what is happening.
+		6. **For Noteworthiness Classification:** Consider events like level completion, significant chat interactions (donations, new subscribers, important questions), story progression, unexpected glitches, and emotional reactions as more noteworthy. Routine actions or minor changes are less noteworthy.
+		
+		**Output Format:**
+		**IMPORTANT: Your response MUST be valid JSON.**  The JSON output should conform to the schema provided in the API request.  
+		It must be a JSON object with the following keys: `timestamp`, `"summary"`, `"noteworthiness_score"`, and `"event_types"`.
+
+		For example, a valid JSON response would look like this:
+		```json
+		{{
+		"timestamp": "...",
+		"summary": "...",
+		"noteworthiness_score": ...,
+		"event_types": ["...", "..."],
+		"reasoning": "..."
+		}}
 		"""
-		content = []
+		
+			# Output schema that Gemini must follow
+		response_schema = {
+		"type": "object",
+		"properties": {
+			"timestamp": {
+				"type": "string",
+				"description": "The timestamp of the first frame"
+			},
+			"summary": {
+				"type": "string",
+				"description": "A concise and descriptive summary of the events depicted in the screen capture sequence."
+			},
+			"noteworthiness_score": {
+				"type": "integer",
+				"description": "Noteworthiness score of the event (1-5, 5 being highly noteworthy).",
+				"minimum": 1,
+				"maximum": 5
+			},
+			"event_types": {
+				"type": "array",
+				"description": "List of event types that best categorize the event.",
+				"items": {
+					"type": "string",
+					"description": "An event type category (e.g., 'Gameplay Event', 'Chat Interaction')."
+				}
+			},
+			"reasoning": {
+				"type": "string",
+				"description": "Short explanation of the classification and summary choices (optional)."
+			}
+		},
+		"required": [
+			"timestamp",
+			"summary",
+			"noteworthiness_score",
+			"event_types"
+		]
+		}
 
 			# Ship all the frames to Gemini
+		content = []
 		for idx, frame in enumerate(frames, start=1):
 			base64_image = self._convert_PIL_to_base64(frame["image"])
 			image_part = types.Part.from_bytes(data=base64_image, mime_type='image/jpeg')
@@ -255,27 +312,26 @@ class ScreenCapture():
 			#print("Appending frame", {idx})
 			content.append(types.Content(role="user", parts=[text_part, image_part]))
 
+		
 		current_time = time.time()
 		print("Getting moment description...")
 		try:
 			response = await self._genai.aio.models.generate_content(
 				model="gemini-2.0-flash-exp",
 				contents=content,
-				config=types.GenerateContentConfig(system_instruction=SYSTEM_MESSAGE)
+				config=types.GenerateContentConfig(
+					system_instruction=SYSTEM_MESSAGE,
+					response_mime_type="application/json"
+					)
 				)
+			
 			description = response.text
-
-				# Create the moment
-				# The moment's timestamp is when the first frame was captured
-			moment = {"timestamp": frames[0]["timestamp"],
-					  "description": description}
 
 		except Exception as e:
 			print(f"Error: {e}")
 
-		print(moment["description"])
+		print(description)
 		print("Time took to get moment description: ", time.time() - current_time)
-		
 	
 	##########################################################################################
 	# Asks GPT what object we're hovering over
@@ -420,6 +476,8 @@ async def main():
 		print("\nKeyboard interrupt received. Exiting...")
 
 	finally:
+		print("Closing application...")
+		sys.stdout.close()
 		await screen_capture.stop()
 
 if __name__ == "__main__":

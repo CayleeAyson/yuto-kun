@@ -33,23 +33,7 @@ class EventMemory():
 	##########################################################################################
 	async def check_for_event(self, moments):
 		SYSTEM_MESSAGE = f"""
-		You are an event-boundary classifier. Your task is to determine if a newly arrived observation 
-		(description) should be grouped into the same event as previous observations, or if it represents 
-		a new event boundary.
-
-		**Guidelines:**
-		1. Consider the thematic context, participants, location, or activities from the “previous 
-		observations.”
-		2. If the new observation is thematically consistent and describes a continuation of the 
-		same context, respond with “SAME”.
-		3. If the new observation indicates a clear shift in context—such as a different setting, 
-		new or significantly different activity, change in participants, or notable transition—respond with “NEW”.
-		4. Output only one line with the word 'SAME' or 'NEW' followed by a concise reason in one or two sentences.
-
-		Please respond strictly in the format below (without additional commentary):
-
-		SAME or NEW
-		Reason: [Brief explanation here]
+	
 		"""
 
 		content = [SYSTEM_MESSAGE]

@@ -15,11 +15,9 @@ def color_histogram_difference(image1, image2, color_space='RGB', method='euclid
     if color_space.upper() == 'RGB':
         img1_rgb = image1.convert('RGB')
         img2_rgb = image2.convert('RGB')
-        channels = ['R', 'G', 'B']
     elif color_space.upper() == 'HSV':
         img1_rgb = image1.convert('HSV')
         img2_rgb = image2.convert('HSV')
-        channels = ['H', 'S', 'V']
     else:
         raise ValueError(f"Invalid color_space: {color_space}. Choose 'RGB' or 'HSV'.")
 
@@ -54,7 +52,7 @@ def edge_feature_change(image1, image2, canny_threshold1=100, canny_threshold2=2
         edge_pixels1 = np.count_nonzero(edges1)
         edge_pixels2 = np.count_nonzero(edges2)
 
-        # Calculate the change in edge feature (absolute difference)
+            # Calculate the change in edge feature (absolute difference)
         edge_change_value = abs(edge_pixels1 - edge_pixels2)
 
         return edge_change_value
