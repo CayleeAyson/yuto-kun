@@ -14,6 +14,9 @@ from collections import deque
 import image_analysis as ima
 import sys
 
+import logging
+logger = logging.getLogger(__name__) 
+
 ##########################################################################################
 # ScreenCapture
 #  - Captures "moments" on the screen
@@ -260,7 +263,6 @@ class ScreenCapture():
 		"reasoning": "..."
 		}}
 		"""
-		
 			# Output schema that Gemini must follow
 		response_schema = {
 		"type": "object",
@@ -311,7 +313,6 @@ class ScreenCapture():
 
 			#print("Appending frame", {idx})
 			content.append(types.Content(role="user", parts=[text_part, image_part]))
-
 		
 		current_time = time.time()
 		print("Getting moment description...")

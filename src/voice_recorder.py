@@ -11,9 +11,13 @@ import wave
 import os
 import re
 import asyncio
+import helpers
 
 import numpy as np
 import azure.cognitiveservices.speech as speechsdk
+
+import spacy
+
 
 ##########################################################################################
 # Voice Recorder
@@ -34,10 +38,11 @@ class VoiceActivatedRecorder:
 		self.device_name = device_name
 		self.speech_config = speechsdk.SpeechConfig(subscription=subscription_key, region=region)
 
-			# Defing
-		#self.speech_config.speech_recognition_language = "en-US"
-			# Used to start a timer that will cut the recording off after a set time
-		self._last_speech_time = time.time()
+			# Spacy NLP
+		self._nlp = spacy.load("en_core_web_sm")
+
+			# Sentiment detection lexicon
+		self._emotion_lexicon = {}
 
 			# Set up which device to get audio from		
 		audio_config = None
@@ -56,16 +61,46 @@ class VoiceActivatedRecorder:
 	# Starts the audio input stream
 	##########################################################################################
 	def start(self):
-			# Callback for when the recognizer recognizes a sentence
+			# Load in the emotion lexicon for sentiment analysis
+		self._load_nrc_lexicon("data/NRC-Emotion-Lexicon-Wordlevel-v0.92.txt")
+
+		# Callback for when the recognizer recognizes a sentence
+		##########################################################################################
 		def handle_recognition_result(evt):
-			result = evt.result.text
+			text = evt.result.text
 
-			print("\n[Sending full sentence:]", result)  # Process full sentence here
-			self._on_transcription(result)
+				# Get sentiment
+			emotions = self._analyze_emotion_nrc(text)
+			max_value = max(emotions.values()) 
 
+			highest_value_keys = [key for key, value in emotions.items() if value == max_value]
+
+			if __name__ == "__main__": # Print if we're just testing this module, otherwise feed it to Yuto
+				print("Twilli: " + text)
+				print(emotions)
+				print("Highest emotions:", highest_value_keys)
+			else:
+				# [TODO]
+				# Add intent
+				# Consider grabbing timestamp of first word spoken
+
+				YutoKun.get_instance().give_context(
+					source=__name__,
+					content="Twilli: " + text,
+					data_type="message",
+					metadata={"sentiment": highest_value_keys}
+					)
+				pass
+		##########################################################################################
+
+		# Callback for when the recognizer recognizes starting speech
+		##########################################################################################
 		def handle_recognizing_result(evt):
-			result = evt.result.text
-			print("\n[Current sentence:]", result)
+			text = "Twilli: " + evt.result.text
+
+			if __name__ == "__main__":
+				print("[Current sentence:]", text)
+		##########################################################################################
 
 		self._recognizer.recognized.connect(handle_recognition_result)
 		self._recognizer.recognizing.connect(handle_recognizing_result)
@@ -79,6 +114,54 @@ class VoiceActivatedRecorder:
 	def stop(self):
 		self._recognizer.stop_continuous_recognition_async()
 		print(f"🎙️ Stop listening from device {self.device_name}...")
+
+	##########################################################################################
+	# Load NRC Lexicon
+	##########################################################################################
+	def _load_nrc_lexicon(self, lexicon_file_path):
+		emotion_lexicon = {}
+
+			# Loads each word into the appropriate emotion key in a dictionary
+		with open(lexicon_file_path, 'r', encoding='utf-8') as file:
+			for line in file:
+				word, emotion, association = line.strip().split('\t') # Strip whitespace
+
+					# Adds word into dictionary if it's one we haven't encountered
+				if word not in emotion_lexicon:
+					emotion_lexicon[word] = {}
+
+					# Adds the sentiment value
+				emotion_lexicon[word][emotion] = int(association)
+
+		self._emotion_lexicon = emotion_lexicon
+	
+	##########################################################################################
+	# Get sentiment from lexicon
+	##########################################################################################
+	def _analyze_emotion_nrc(self, text):
+			# Make the text lowercase so we can match it in the lexicon
+		doc = self._nlp(text.lower())
+
+			# Initialize counts for all emotions, using the word 'happy'
+			# Doesn't matter which word we use though
+		emotion_counts = {emotion: 0 for emotion in self._emotion_lexicon['happy']}
+		num_words = 0
+
+			# For each token in the doc, grab all the emotion values
+		for token in doc:
+			word = token.lemma_ # Use lemma for better matching (e.g., 'happier' -> 'happy')
+
+				# Increment count if word is associated with emotion
+			if word in self._emotion_lexicon:
+				num_words += 1
+				for emotion, association in self._emotion_lexicon[word].items():
+					emotion_counts[emotion] += association 
+
+			# Normalize values
+		for emotion in emotion_counts:
+			emotion_counts[emotion] = helpers.normalize(emotion_counts[emotion], 0, num_words)
+
+		return emotion_counts
 
 	##########################################################################################
 	# Adds Yuto oto the phrase list
@@ -96,21 +179,6 @@ class VoiceActivatedRecorder:
 			#phrase_list_grammar.addPhrase("Yuto kun")
 			#phrase_list_grammar.addPhrase("Yoo-toh")
 			#phrase_list_grammar.addPhrase("Yoo toh")
-
-	##########################################################################################
-	# Checks if a sentence is a complete sentence
-	##########################################################################################
-	def _is_sentence_complete(text):
-		return bool(re.search(r'[.!?]$', text.strip()))
-	
-	##########################################################################################
-	# Checks for a long pause
-	##########################################################################################
-	def check_for_long_pause(self):
-		if time.time() - self._last_speech_time > self._silence_duration:
-			return True
-		else:
-			return False
 
 ##########################################################################################
 # Main test driver

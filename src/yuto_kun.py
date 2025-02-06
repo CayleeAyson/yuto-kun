@@ -8,11 +8,32 @@ import random
 import os
 
 from openai import OpenAI
+import datetime
+import helpers
+
 ##########################################################################################
 # Yuto Kun
 #  - Container for all the different modules. Runs everything
 ##########################################################################################
 class YutoKun():
+	_instance = None
+
+	##########################################################################################
+	# Singleton
+	##########################################################################################
+	def __new__(cls):
+		if cls._instance is None:
+			cls._instance = super().__new__(cls)
+			# Initialize the instance here if needed
+		return cls._instance
+
+	@classmethod
+	def get_instance(cls):
+		return cls._instance
+	
+	##########################################################################################
+	# Constructor
+	##########################################################################################
 	def __init__(self):
 		self._gpt_client = GPTClient()
 		self._vtube_client = VTubeClient("ws://localhost:8001")
@@ -20,7 +41,10 @@ class YutoKun():
 		self._speech_synthesizer = SpeechSynthesizer()
 		self._screen_capture = ScreenCapture()
 
+		self._context_history = []
 		self._openai = OpenAI(api_key=os.environ.get("OPENAI_API_KEY"))
+
+		self._is_speaking = False
 
 	##########################################################################################
 	# Starts up all the modules
@@ -29,8 +53,8 @@ class YutoKun():
 		async with asyncio.TaskGroup() as tg:
 			tg.create_task(self._vtube_client.authenticate_and_connect())
 			tg.create_task(self._screen_capture.start())
+			tg.create_task(self._voice_recorder.start())
 
-		self._voice_recorder.start()		
 		self._create_gpt_prompt()
 
 	##########################################################################################
@@ -47,16 +71,34 @@ class YutoKun():
 		async with asyncio.TaskGroup() as tg:
 			tg.create_task(self._screen_capture.stop())
 			tg.create_task(self._vtube_client.close_web_socket())
+			tg.create_task(self._voice_recorder.stop())
 
-		self._voice_recorder.stop()
+	##########################################################################################
+	# Gives Yuto context information.
+	# Takes input from all the sources and puts it in a standard format
+	# Keeps track of context and triggers a response if input meets certain criteria
+	##########################################################################################
+	def give_context(self, source, content, data_type, timestamp=helpers.get_timestamp(), metadata=None):
+		standardized_data = {
+			"source": source,
+			"type": data_type,
+			"timestamp": timestamp,
+			"content": content,
+			"metadata": metadata if metadata else {}
+		}
+		self._context_history.append(standardized_data)
 
+		if source == "voice_recorder":
+			self._process_speech_input(standardized_data)
+
+		elif source == "screen_capture":
+			self._process_screen_input(standardized_data)
+		
 	##########################################################################################
 	# Callback function for the voice activated recorder. Runs whenever voice is detected
 	# and audio is transcribed into text.
 	##########################################################################################
 	def _on_transcription(self, transcript_text):
-		DEVICE_NAME = "CABLE Input (VB-Audio Virtual Cable)"
-
 			# Skip empty
 		if transcript_text == "":
 			return
@@ -185,15 +227,15 @@ class YutoKun():
 
 		self._gpt_client.add_system_message(prompt)
 
+YutoKun = YutoKun()
+
 ##########################################################################################
 # Main test driver
 ##########################################################################################
 async def main():
-	yuto_kun = YutoKun()
-
-	await yuto_kun.start()
-	await yuto_kun.run()
-	await yuto_kun.stop()
+	await YutoKun.start()
+	await YutoKun.run()
+	await YutoKun.stop()
 
 if __name__ == "__main__":
 	asyncio.run(main())
