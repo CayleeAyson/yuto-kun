@@ -1,14 +1,9 @@
-from speech_synthesis import SpeechSynthesizer
-from voice_recorder import VoiceActivatedRecorder
-from gpt_client import GPTClient
-from vtube_client import VTubeClient
-from screen_capture import ScreenCapture
 import asyncio
 import random
 import os
 
+from speech_synthesis import SpeechSynthesizer
 from openai import OpenAI
-import datetime
 import helpers
 
 ##########################################################################################
@@ -24,7 +19,7 @@ class YutoKun():
 	def __new__(cls):
 		if cls._instance is None:
 			cls._instance = super().__new__(cls)
-			# Initialize the instance here if needed
+
 		return cls._instance
 
 	@classmethod
@@ -35,14 +30,14 @@ class YutoKun():
 	# Constructor
 	##########################################################################################
 	def __init__(self):
-		self._gpt_client = GPTClient()
-		self._vtube_client = VTubeClient("ws://localhost:8001")
-		self._voice_recorder = VoiceActivatedRecorder(on_transcription=self._on_transcription)
-		self._speech_synthesizer = SpeechSynthesizer()
-		self._screen_capture = ScreenCapture()
+		self._initialized = False
+
+		if not self._initialized:
+			self._initialized = True
 
 		self._context_history = []
 		self._openai = OpenAI(api_key=os.environ.get("OPENAI_API_KEY"))
+		self._speech_synthesizer = SpeechSynthesizer()
 
 		self._is_speaking = False
 
@@ -50,33 +45,30 @@ class YutoKun():
 	# Starts up all the modules
 	##########################################################################################
 	async def start(self):
-		async with asyncio.TaskGroup() as tg:
-			tg.create_task(self._vtube_client.authenticate_and_connect())
-			tg.create_task(self._screen_capture.start())
-			tg.create_task(self._voice_recorder.start())
-
+		print("******** Starting Yuto-kun ********")
 		self._create_gpt_prompt()
 
 	##########################################################################################
 	# Main loop
 	##########################################################################################
 	async def run(self):
-		async with asyncio.TaskGroup() as tg:
-			tg.create_task(self._screen_capture.run())
+		pass
 
 	##########################################################################################
 	# Stops all the modules
 	##########################################################################################
 	async def stop(self):
-		async with asyncio.TaskGroup() as tg:
-			tg.create_task(self._screen_capture.stop())
-			tg.create_task(self._vtube_client.close_web_socket())
-			tg.create_task(self._voice_recorder.stop())
+		pass
 
 	##########################################################################################
 	# Gives Yuto context information.
 	# Takes input from all the sources and puts it in a standard format
 	# Keeps track of context and triggers a response if input meets certain criteria
+	#  - source: module name
+	#  - content: data
+	#  - data_type: "message", "event"
+	#  - timestamp: the timestamp
+	#  - metadata: "noteworthiness", "event_type", "reasoning"
 	##########################################################################################
 	def give_context(self, source, content, data_type, timestamp=helpers.get_timestamp(), metadata=None):
 		standardized_data = {
@@ -226,8 +218,6 @@ class YutoKun():
 		"""
 
 		self._gpt_client.add_system_message(prompt)
-
-YutoKun = YutoKun()
 
 ##########################################################################################
 # Main test driver

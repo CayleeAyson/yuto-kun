@@ -50,6 +50,8 @@ class VTubeClient:
     # Creates a websocket and connects to VTube Studio
     ##########################################################################################
     async def authenticate_and_connect(self):
+        print("******** Starting VTube Client ********")
+
         if self._web_socket: # If we're already connected, no need to do it again
             return
 

@@ -13,6 +13,9 @@ from google.genai import types
 from collections import deque
 import image_analysis as ima
 import sys
+import json
+
+from yuto_kun import YutoKun
 
 import logging
 logger = logging.getLogger(__name__) 
@@ -71,7 +74,7 @@ class ScreenCapture():
 	# Starts resources
 	##########################################################################################
 	async def start(self):
-		pass
+		print("******** Starting Screen Capture ********")
 
 	##########################################################################################
 	# Run coroutines
@@ -251,14 +254,14 @@ class ScreenCapture():
 		
 		**Output Format:**
 		**IMPORTANT: Your response MUST be valid JSON.**  The JSON output should conform to the schema provided in the API request.  
-		It must be a JSON object with the following keys: `timestamp`, `"summary"`, `"noteworthiness_score"`, and `"event_types"`.
+		It must be a JSON object with the following keys: `timestamp`, `"summary"`, `"noteworthiness"`, and `"event_types"`.
 
 		For example, a valid JSON response would look like this:
 		```json
 		{{
 		"timestamp": "...",
 		"summary": "...",
-		"noteworthiness_score": ...,
+		"noteworthiness": ...,
 		"event_types": ["...", "..."],
 		"reasoning": "..."
 		}}
@@ -275,7 +278,7 @@ class ScreenCapture():
 				"type": "string",
 				"description": "A concise and descriptive summary of the events depicted in the screen capture sequence."
 			},
-			"noteworthiness_score": {
+			"noteworthiness": {
 				"type": "integer",
 				"description": "Noteworthiness score of the event (1-5, 5 being highly noteworthy).",
 				"minimum": 1,
@@ -297,7 +300,7 @@ class ScreenCapture():
 		"required": [
 			"timestamp",
 			"summary",
-			"noteworthiness_score",
+			"noteworthiness",
 			"event_types"
 		]
 		}
@@ -326,14 +329,28 @@ class ScreenCapture():
 					)
 				)
 			
-			description = response.text
+			description = json.loads(response.text)
 
 		except Exception as e:
 			print(f"Error: {e}")
 
 		print(description)
 		print("Time took to get moment description: ", time.time() - current_time)
-	
+
+			# **(...): The double asterisk ** is the dictionary unpacking operator. 
+			# When you unpack a dictionary inside another dictionary literal, 
+			# it merges the key-value pairs from the unpacked dictionary into the surrounding dictionary.
+		YutoKun.get_instance().give_context(
+					source=__name__,
+					content=description['summary'],
+					data_type="event",
+					timestamp=description['timestamp'],
+					metadata={
+						"noteworthiness": description['noteworthiness'],
+						"event_types": description['event_types'],
+						**({"reasoning": description["reasoning"]} if "reasoning" in description else {})
+					}
+				)
 	##########################################################################################
 	# Asks GPT what object we're hovering over
 	##########################################################################################
@@ -464,6 +481,7 @@ class ScreenCapture():
 # Testing
 ##########################################################################################
 async def main():
+	YutoKun()
 	screen_capture = ScreenCapture()
 	try:
 		print("Press Ctrl+C to exit.")

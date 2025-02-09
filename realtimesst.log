@@ -1,0 +1,341 @@
+2025-02-08 20:31:29.071 - RealTimeSTT: root - INFO - Starting RealTimeSTT
+2025-02-08 20:31:29.078 - RealTimeSTT: root - INFO - Initializing audio recording (creating pyAudio input stream, sample rate: 16000 buffer size: 512
+2025-02-08 20:31:29.081 - RealTimeSTT: root - INFO - Initializing WebRTC voice with Sensitivity 3
+2025-02-08 20:31:29.081 - RealTimeSTT: root - DEBUG - WebRTC VAD voice activity detection engine initialized successfully
+2025-02-08 20:31:30.091 - RealTimeSTT: torio._extension.utils - DEBUG - Loading FFmpeg6
+2025-02-08 20:31:30.128 - RealTimeSTT: torio._extension.utils - DEBUG - Failed to load FFmpeg6 extension.
+Traceback (most recent call last):
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 116, in _find_ffmpeg_extension
+    ext = _find_versionsed_ffmpeg_extension(ffmpeg_ver)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 108, in _find_versionsed_ffmpeg_extension
+    _load_lib(lib)
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 94, in _load_lib
+    torch.ops.load_library(path)
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torch\_ops.py", line 1357, in load_library
+    ctypes.CDLL(path)
+  File "C:\Users\cayle\AppData\Local\Programs\Python\Python311\Lib\ctypes\__init__.py", line 376, in __init__
+    self._handle = _dlopen(self._name, mode)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: Could not find module 'D:\MYSTUFF\ai\yuto-kun\.venv\Lib\site-packages\torio\lib\libtorio_ffmpeg6.pyd' (or one of its dependencies). Try using the full path with constructor syntax.
+2025-02-08 20:31:30.166 - RealTimeSTT: torio._extension.utils - DEBUG - Loading FFmpeg5
+2025-02-08 20:31:30.203 - RealTimeSTT: torio._extension.utils - DEBUG - Failed to load FFmpeg5 extension.
+Traceback (most recent call last):
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 116, in _find_ffmpeg_extension
+    ext = _find_versionsed_ffmpeg_extension(ffmpeg_ver)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 108, in _find_versionsed_ffmpeg_extension
+    _load_lib(lib)
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 94, in _load_lib
+    torch.ops.load_library(path)
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torch\_ops.py", line 1357, in load_library
+    ctypes.CDLL(path)
+  File "C:\Users\cayle\AppData\Local\Programs\Python\Python311\Lib\ctypes\__init__.py", line 376, in __init__
+    self._handle = _dlopen(self._name, mode)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: Could not find module 'D:\MYSTUFF\ai\yuto-kun\.venv\Lib\site-packages\torio\lib\libtorio_ffmpeg5.pyd' (or one of its dependencies). Try using the full path with constructor syntax.
+2025-02-08 20:31:30.204 - RealTimeSTT: torio._extension.utils - DEBUG - Loading FFmpeg4
+2025-02-08 20:31:30.240 - RealTimeSTT: torio._extension.utils - DEBUG - Failed to load FFmpeg4 extension.
+Traceback (most recent call last):
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 116, in _find_ffmpeg_extension
+    ext = _find_versionsed_ffmpeg_extension(ffmpeg_ver)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 108, in _find_versionsed_ffmpeg_extension
+    _load_lib(lib)
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 94, in _load_lib
+    torch.ops.load_library(path)
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torch\_ops.py", line 1357, in load_library
+    ctypes.CDLL(path)
+  File "C:\Users\cayle\AppData\Local\Programs\Python\Python311\Lib\ctypes\__init__.py", line 376, in __init__
+    self._handle = _dlopen(self._name, mode)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: Could not find module 'D:\MYSTUFF\ai\yuto-kun\.venv\Lib\site-packages\torio\lib\libtorio_ffmpeg4.pyd' (or one of its dependencies). Try using the full path with constructor syntax.
+2025-02-08 20:31:30.240 - RealTimeSTT: torio._extension.utils - DEBUG - Loading FFmpeg
+2025-02-08 20:31:30.241 - RealTimeSTT: torio._extension.utils - DEBUG - Failed to load FFmpeg extension.
+Traceback (most recent call last):
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 116, in _find_ffmpeg_extension
+    ext = _find_versionsed_ffmpeg_extension(ffmpeg_ver)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 106, in _find_versionsed_ffmpeg_extension
+    raise RuntimeError(f"FFmpeg{version} extension is not available.")
+RuntimeError: FFmpeg extension is not available.
+2025-02-08 20:31:30.954 - RealTimeSTT: root - DEBUG - Silero VAD voice activity detection engine initialized successfully
+2025-02-08 20:31:30.955 - RealTimeSTT: root - DEBUG - Starting realtime worker
+2025-02-08 20:31:30.955 - RealTimeSTT: root - DEBUG - Waiting for main transcription model to start
+2025-02-08 20:32:01.587 - RealTimeSTT: root - INFO - Starting RealTimeSTT
+2025-02-08 20:32:01.593 - RealTimeSTT: root - INFO - Initializing audio recording (creating pyAudio input stream, sample rate: 16000 buffer size: 512
+2025-02-08 20:32:01.597 - RealTimeSTT: root - INFO - Initializing WebRTC voice with Sensitivity 3
+2025-02-08 20:32:01.597 - RealTimeSTT: root - DEBUG - WebRTC VAD voice activity detection engine initialized successfully
+2025-02-08 20:32:01.703 - RealTimeSTT: torio._extension.utils - DEBUG - Loading FFmpeg6
+2025-02-08 20:32:01.705 - RealTimeSTT: torio._extension.utils - DEBUG - Failed to load FFmpeg6 extension.
+Traceback (most recent call last):
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 116, in _find_ffmpeg_extension
+    ext = _find_versionsed_ffmpeg_extension(ffmpeg_ver)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 108, in _find_versionsed_ffmpeg_extension
+    _load_lib(lib)
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 94, in _load_lib
+    torch.ops.load_library(path)
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torch\_ops.py", line 1357, in load_library
+    ctypes.CDLL(path)
+  File "C:\Users\cayle\AppData\Local\Programs\Python\Python311\Lib\ctypes\__init__.py", line 376, in __init__
+    self._handle = _dlopen(self._name, mode)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: Could not find module 'D:\MYSTUFF\ai\yuto-kun\.venv\Lib\site-packages\torio\lib\libtorio_ffmpeg6.pyd' (or one of its dependencies). Try using the full path with constructor syntax.
+2025-02-08 20:32:01.706 - RealTimeSTT: torio._extension.utils - DEBUG - Loading FFmpeg5
+2025-02-08 20:32:01.708 - RealTimeSTT: torio._extension.utils - DEBUG - Failed to load FFmpeg5 extension.
+Traceback (most recent call last):
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 116, in _find_ffmpeg_extension
+    ext = _find_versionsed_ffmpeg_extension(ffmpeg_ver)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 108, in _find_versionsed_ffmpeg_extension
+    _load_lib(lib)
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 94, in _load_lib
+    torch.ops.load_library(path)
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torch\_ops.py", line 1357, in load_library
+    ctypes.CDLL(path)
+  File "C:\Users\cayle\AppData\Local\Programs\Python\Python311\Lib\ctypes\__init__.py", line 376, in __init__
+    self._handle = _dlopen(self._name, mode)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: Could not find module 'D:\MYSTUFF\ai\yuto-kun\.venv\Lib\site-packages\torio\lib\libtorio_ffmpeg5.pyd' (or one of its dependencies). Try using the full path with constructor syntax.
+2025-02-08 20:32:01.709 - RealTimeSTT: torio._extension.utils - DEBUG - Loading FFmpeg4
+2025-02-08 20:32:01.710 - RealTimeSTT: torio._extension.utils - DEBUG - Failed to load FFmpeg4 extension.
+Traceback (most recent call last):
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 116, in _find_ffmpeg_extension
+    ext = _find_versionsed_ffmpeg_extension(ffmpeg_ver)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 108, in _find_versionsed_ffmpeg_extension
+    _load_lib(lib)
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 94, in _load_lib
+    torch.ops.load_library(path)
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torch\_ops.py", line 1357, in load_library
+    ctypes.CDLL(path)
+  File "C:\Users\cayle\AppData\Local\Programs\Python\Python311\Lib\ctypes\__init__.py", line 376, in __init__
+    self._handle = _dlopen(self._name, mode)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: Could not find module 'D:\MYSTUFF\ai\yuto-kun\.venv\Lib\site-packages\torio\lib\libtorio_ffmpeg4.pyd' (or one of its dependencies). Try using the full path with constructor syntax.
+2025-02-08 20:32:01.711 - RealTimeSTT: torio._extension.utils - DEBUG - Loading FFmpeg
+2025-02-08 20:32:01.712 - RealTimeSTT: torio._extension.utils - DEBUG - Failed to load FFmpeg extension.
+Traceback (most recent call last):
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 116, in _find_ffmpeg_extension
+    ext = _find_versionsed_ffmpeg_extension(ffmpeg_ver)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 106, in _find_versionsed_ffmpeg_extension
+    raise RuntimeError(f"FFmpeg{version} extension is not available.")
+RuntimeError: FFmpeg extension is not available.
+2025-02-08 20:32:01.865 - RealTimeSTT: root - DEBUG - Silero VAD voice activity detection engine initialized successfully
+2025-02-08 20:32:01.867 - RealTimeSTT: root - DEBUG - Starting realtime worker
+2025-02-08 20:32:01.867 - RealTimeSTT: root - DEBUG - Waiting for main transcription model to start
+2025-02-08 20:35:08.433 - RealTimeSTT: root - INFO - Starting RealTimeSTT
+2025-02-08 20:35:08.439 - RealTimeSTT: root - INFO - Initializing audio recording (creating pyAudio input stream, sample rate: 16000 buffer size: 512
+2025-02-08 20:35:08.442 - RealTimeSTT: root - INFO - Initializing WebRTC voice with Sensitivity 3
+2025-02-08 20:35:08.442 - RealTimeSTT: root - DEBUG - WebRTC VAD voice activity detection engine initialized successfully
+2025-02-08 20:35:08.546 - RealTimeSTT: torio._extension.utils - DEBUG - Loading FFmpeg6
+2025-02-08 20:35:08.549 - RealTimeSTT: torio._extension.utils - DEBUG - Failed to load FFmpeg6 extension.
+Traceback (most recent call last):
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 116, in _find_ffmpeg_extension
+    ext = _find_versionsed_ffmpeg_extension(ffmpeg_ver)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 108, in _find_versionsed_ffmpeg_extension
+    _load_lib(lib)
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 94, in _load_lib
+    torch.ops.load_library(path)
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torch\_ops.py", line 1357, in load_library
+    ctypes.CDLL(path)
+  File "C:\Users\cayle\AppData\Local\Programs\Python\Python311\Lib\ctypes\__init__.py", line 376, in __init__
+    self._handle = _dlopen(self._name, mode)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: Could not find module 'D:\MYSTUFF\ai\yuto-kun\.venv\Lib\site-packages\torio\lib\libtorio_ffmpeg6.pyd' (or one of its dependencies). Try using the full path with constructor syntax.
+2025-02-08 20:35:08.551 - RealTimeSTT: torio._extension.utils - DEBUG - Loading FFmpeg5
+2025-02-08 20:35:08.552 - RealTimeSTT: torio._extension.utils - DEBUG - Failed to load FFmpeg5 extension.
+Traceback (most recent call last):
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 116, in _find_ffmpeg_extension
+    ext = _find_versionsed_ffmpeg_extension(ffmpeg_ver)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 108, in _find_versionsed_ffmpeg_extension
+    _load_lib(lib)
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 94, in _load_lib
+    torch.ops.load_library(path)
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torch\_ops.py", line 1357, in load_library
+    ctypes.CDLL(path)
+  File "C:\Users\cayle\AppData\Local\Programs\Python\Python311\Lib\ctypes\__init__.py", line 376, in __init__
+    self._handle = _dlopen(self._name, mode)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: Could not find module 'D:\MYSTUFF\ai\yuto-kun\.venv\Lib\site-packages\torio\lib\libtorio_ffmpeg5.pyd' (or one of its dependencies). Try using the full path with constructor syntax.
+2025-02-08 20:35:08.553 - RealTimeSTT: torio._extension.utils - DEBUG - Loading FFmpeg4
+2025-02-08 20:35:08.555 - RealTimeSTT: torio._extension.utils - DEBUG - Failed to load FFmpeg4 extension.
+Traceback (most recent call last):
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 116, in _find_ffmpeg_extension
+    ext = _find_versionsed_ffmpeg_extension(ffmpeg_ver)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 108, in _find_versionsed_ffmpeg_extension
+    _load_lib(lib)
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 94, in _load_lib
+    torch.ops.load_library(path)
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torch\_ops.py", line 1357, in load_library
+    ctypes.CDLL(path)
+  File "C:\Users\cayle\AppData\Local\Programs\Python\Python311\Lib\ctypes\__init__.py", line 376, in __init__
+    self._handle = _dlopen(self._name, mode)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: Could not find module 'D:\MYSTUFF\ai\yuto-kun\.venv\Lib\site-packages\torio\lib\libtorio_ffmpeg4.pyd' (or one of its dependencies). Try using the full path with constructor syntax.
+2025-02-08 20:35:08.555 - RealTimeSTT: torio._extension.utils - DEBUG - Loading FFmpeg
+2025-02-08 20:35:08.555 - RealTimeSTT: torio._extension.utils - DEBUG - Failed to load FFmpeg extension.
+Traceback (most recent call last):
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 116, in _find_ffmpeg_extension
+    ext = _find_versionsed_ffmpeg_extension(ffmpeg_ver)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\MYSTUFF\ai\Yuto-kun\.venv\Lib\site-packages\torio\_extension\utils.py", line 106, in _find_versionsed_ffmpeg_extension
+    raise RuntimeError(f"FFmpeg{version} extension is not available.")
+RuntimeError: FFmpeg extension is not available.
+2025-02-08 20:35:08.708 - RealTimeSTT: root - DEBUG - Silero VAD voice activity detection engine initialized successfully
+2025-02-08 20:35:08.709 - RealTimeSTT: root - DEBUG - Starting realtime worker
+2025-02-08 20:35:08.709 - RealTimeSTT: root - DEBUG - Waiting for main transcription model to start
+2025-02-08 20:35:17.513 - RealTimeSTT: root - DEBUG - Main transcription model ready
+2025-02-08 20:35:17.514 - RealTimeSTT: root - DEBUG - RealtimeSTT initialization completed successfully
+2025-02-08 20:35:17.514 - RealTimeSTT: root - INFO - recording started
+2025-02-08 20:35:17.514 - RealTimeSTT: root - INFO - State changed from 'inactive' to 'recording'
+2025-02-08 20:35:17.517 - RealTimeSTT: root - INFO - Setting listen time
+2025-02-08 20:35:17.517 - RealTimeSTT: root - DEBUG - Waiting for recording stop
+2025-02-08 20:35:18.687 - RealTimeSTT: root - INFO - recording stopped
+2025-02-08 20:35:18.688 - RealTimeSTT: root - DEBUG - No samples removed, final audio length: 18944
+2025-02-08 20:35:18.688 - RealTimeSTT: root - INFO - State changed from 'recording' to 'inactive'
+2025-02-08 20:35:18.728 - RealTimeSTT: root - INFO - State changed from 'inactive' to 'transcribing'
+2025-02-08 20:35:18.730 - RealTimeSTT: root - DEBUG - Adding transcription request, no early transcription started
+2025-02-08 20:35:18.748 - RealTimeSTT: root - DEBUG - Receive from parent_transcription_pipe after sendiung transcription request, transcribe_count: 1
+2025-02-08 20:35:19.152 - RealTimeSTT: root - INFO - State changed from 'transcribing' to 'inactive'
+2025-02-08 20:35:19.187 - RealTimeSTT: root - DEBUG - Model tiny completed transcription in 0.46 seconds
+2025-02-08 20:35:20.189 - RealTimeSTT: root - INFO - Setting listen time
+2025-02-08 20:35:20.189 - RealTimeSTT: root - INFO - State changed from 'inactive' to 'listening'
+2025-02-08 20:35:20.191 - RealTimeSTT: root - DEBUG - Waiting for recording start
+2025-02-08 20:35:28.666 - RealTimeSTT: root - INFO - voice activity detected
+2025-02-08 20:35:28.666 - RealTimeSTT: root - INFO - recording started
+2025-02-08 20:35:28.666 - RealTimeSTT: root - INFO - State changed from 'listening' to 'recording'
+2025-02-08 20:35:28.667 - RealTimeSTT: root - DEBUG - Waiting for recording stop
+2025-02-08 20:35:29.817 - RealTimeSTT: root - INFO - recording stopped
+2025-02-08 20:35:29.817 - RealTimeSTT: root - DEBUG - No samples removed, final audio length: 34816
+2025-02-08 20:35:29.817 - RealTimeSTT: root - INFO - State changed from 'recording' to 'inactive'
+2025-02-08 20:35:29.825 - RealTimeSTT: root - INFO - State changed from 'inactive' to 'transcribing'
+2025-02-08 20:35:29.827 - RealTimeSTT: root - DEBUG - Adding transcription request, no early transcription started
+2025-02-08 20:35:29.833 - RealTimeSTT: root - DEBUG - Receive from parent_transcription_pipe after sendiung transcription request, transcribe_count: 1
+2025-02-08 20:35:30.629 - RealTimeSTT: root - INFO - State changed from 'transcribing' to 'inactive'
+2025-02-08 20:35:30.642 - RealTimeSTT: root - DEBUG - Model tiny completed transcription in 0.82 seconds
+2025-02-08 20:35:31.644 - RealTimeSTT: root - INFO - Setting listen time
+2025-02-08 20:35:31.644 - RealTimeSTT: root - INFO - State changed from 'inactive' to 'listening'
+2025-02-08 20:35:31.646 - RealTimeSTT: root - DEBUG - Waiting for recording start
+2025-02-08 20:35:32.576 - RealTimeSTT: root - INFO - voice activity detected
+2025-02-08 20:35:32.576 - RealTimeSTT: root - INFO - recording started
+2025-02-08 20:35:32.576 - RealTimeSTT: root - INFO - State changed from 'listening' to 'recording'
+2025-02-08 20:35:32.577 - RealTimeSTT: root - DEBUG - Waiting for recording stop
+2025-02-08 20:35:33.727 - RealTimeSTT: root - INFO - recording stopped
+2025-02-08 20:35:33.727 - RealTimeSTT: root - DEBUG - No samples removed, final audio length: 34816
+2025-02-08 20:35:33.727 - RealTimeSTT: root - INFO - State changed from 'recording' to 'inactive'
+2025-02-08 20:35:33.759 - RealTimeSTT: root - INFO - State changed from 'inactive' to 'transcribing'
+2025-02-08 20:35:33.761 - RealTimeSTT: root - DEBUG - Adding transcription request, no early transcription started
+2025-02-08 20:35:33.761 - RealTimeSTT: root - DEBUG - Receive from parent_transcription_pipe after sendiung transcription request, transcribe_count: 1
+2025-02-08 20:35:34.596 - RealTimeSTT: root - INFO - State changed from 'transcribing' to 'inactive'
+2025-02-08 20:35:34.626 - RealTimeSTT: root - DEBUG - Model tiny completed transcription in 0.87 seconds
+2025-02-08 20:35:35.628 - RealTimeSTT: root - INFO - Setting listen time
+2025-02-08 20:35:35.628 - RealTimeSTT: root - INFO - State changed from 'inactive' to 'listening'
+2025-02-08 20:35:35.629 - RealTimeSTT: root - DEBUG - Waiting for recording start
+2025-02-08 20:35:37.056 - RealTimeSTT: root - INFO - voice activity detected
+2025-02-08 20:35:37.056 - RealTimeSTT: root - INFO - recording started
+2025-02-08 20:35:37.056 - RealTimeSTT: root - INFO - State changed from 'listening' to 'recording'
+2025-02-08 20:35:37.056 - RealTimeSTT: root - DEBUG - Waiting for recording stop
+2025-02-08 20:35:38.206 - RealTimeSTT: root - INFO - recording stopped
+2025-02-08 20:35:38.207 - RealTimeSTT: root - DEBUG - No samples removed, final audio length: 34816
+2025-02-08 20:35:38.207 - RealTimeSTT: root - INFO - State changed from 'recording' to 'inactive'
+2025-02-08 20:35:38.242 - RealTimeSTT: root - INFO - State changed from 'inactive' to 'transcribing'
+2025-02-08 20:35:38.244 - RealTimeSTT: root - DEBUG - Adding transcription request, no early transcription started
+2025-02-08 20:35:38.244 - RealTimeSTT: root - DEBUG - Receive from parent_transcription_pipe after sendiung transcription request, transcribe_count: 1
+2025-02-08 20:35:39.013 - RealTimeSTT: root - INFO - State changed from 'transcribing' to 'inactive'
+2025-02-08 20:35:39.060 - RealTimeSTT: root - DEBUG - Model tiny completed transcription in 0.82 seconds
+2025-02-08 20:35:40.062 - RealTimeSTT: root - INFO - Setting listen time
+2025-02-08 20:35:40.062 - RealTimeSTT: root - INFO - State changed from 'inactive' to 'listening'
+2025-02-08 20:35:40.064 - RealTimeSTT: root - DEBUG - Waiting for recording start
+2025-02-08 20:35:40.696 - RealTimeSTT: root - INFO - voice activity detected
+2025-02-08 20:35:40.696 - RealTimeSTT: root - INFO - recording started
+2025-02-08 20:35:40.696 - RealTimeSTT: root - INFO - State changed from 'listening' to 'recording'
+2025-02-08 20:35:40.696 - RealTimeSTT: root - DEBUG - Waiting for recording stop
+2025-02-08 20:35:41.857 - RealTimeSTT: root - INFO - recording stopped
+2025-02-08 20:35:41.858 - RealTimeSTT: root - DEBUG - No samples removed, final audio length: 34816
+2025-02-08 20:35:41.858 - RealTimeSTT: root - INFO - State changed from 'recording' to 'inactive'
+2025-02-08 20:35:41.925 - RealTimeSTT: root - INFO - State changed from 'inactive' to 'transcribing'
+2025-02-08 20:35:41.927 - RealTimeSTT: root - DEBUG - Adding transcription request, no early transcription started
+2025-02-08 20:35:41.928 - RealTimeSTT: root - DEBUG - Receive from parent_transcription_pipe after sendiung transcription request, transcribe_count: 1
+2025-02-08 20:35:42.676 - RealTimeSTT: root - INFO - State changed from 'transcribing' to 'inactive'
+2025-02-08 20:35:42.690 - RealTimeSTT: root - DEBUG - Model tiny completed transcription in 0.76 seconds
+2025-02-08 20:35:43.691 - RealTimeSTT: root - INFO - Setting listen time
+2025-02-08 20:35:43.691 - RealTimeSTT: root - INFO - State changed from 'inactive' to 'listening'
+2025-02-08 20:35:43.693 - RealTimeSTT: root - DEBUG - Waiting for recording start
+2025-02-08 20:35:43.836 - RealTimeSTT: root - INFO - voice activity detected
+2025-02-08 20:35:43.836 - RealTimeSTT: root - INFO - recording started
+2025-02-08 20:35:43.836 - RealTimeSTT: root - INFO - State changed from 'listening' to 'recording'
+2025-02-08 20:35:43.836 - RealTimeSTT: root - DEBUG - Waiting for recording stop
+2025-02-08 20:35:45.177 - RealTimeSTT: root - INFO - recording stopped
+2025-02-08 20:35:45.178 - RealTimeSTT: root - DEBUG - No samples removed, final audio length: 37888
+2025-02-08 20:35:45.178 - RealTimeSTT: root - INFO - State changed from 'recording' to 'inactive'
+2025-02-08 20:35:45.254 - RealTimeSTT: root - INFO - State changed from 'inactive' to 'transcribing'
+2025-02-08 20:35:45.256 - RealTimeSTT: root - DEBUG - Adding transcription request, no early transcription started
+2025-02-08 20:35:45.268 - RealTimeSTT: root - DEBUG - Receive from parent_transcription_pipe after sendiung transcription request, transcribe_count: 1
+2025-02-08 20:35:46.044 - RealTimeSTT: root - INFO - State changed from 'transcribing' to 'inactive'
+2025-02-08 20:35:46.069 - RealTimeSTT: root - DEBUG - Model tiny completed transcription in 0.81 seconds
+2025-02-08 20:35:47.070 - RealTimeSTT: root - INFO - Setting listen time
+2025-02-08 20:35:47.070 - RealTimeSTT: root - INFO - State changed from 'inactive' to 'listening'
+2025-02-08 20:35:47.072 - RealTimeSTT: root - DEBUG - Waiting for recording start
+2025-02-08 20:35:47.417 - RealTimeSTT: root - INFO - voice activity detected
+2025-02-08 20:35:47.417 - RealTimeSTT: root - INFO - recording started
+2025-02-08 20:35:47.417 - RealTimeSTT: root - INFO - State changed from 'listening' to 'recording'
+2025-02-08 20:35:47.417 - RealTimeSTT: root - DEBUG - Waiting for recording stop
+2025-02-08 20:35:48.696 - RealTimeSTT: root - INFO - recording stopped
+2025-02-08 20:35:48.697 - RealTimeSTT: root - DEBUG - No samples removed, final audio length: 36864
+2025-02-08 20:35:48.697 - RealTimeSTT: root - INFO - State changed from 'recording' to 'inactive'
+2025-02-08 20:35:48.782 - RealTimeSTT: root - INFO - State changed from 'inactive' to 'transcribing'
+2025-02-08 20:35:48.784 - RealTimeSTT: root - DEBUG - Adding transcription request, no early transcription started
+2025-02-08 20:35:48.795 - RealTimeSTT: root - DEBUG - Receive from parent_transcription_pipe after sendiung transcription request, transcribe_count: 1
+2025-02-08 20:35:49.565 - RealTimeSTT: root - INFO - State changed from 'transcribing' to 'inactive'
+2025-02-08 20:35:49.597 - RealTimeSTT: root - DEBUG - Model tiny completed transcription in 0.81 seconds
+2025-02-08 20:35:50.599 - RealTimeSTT: root - INFO - Setting listen time
+2025-02-08 20:35:50.599 - RealTimeSTT: root - INFO - State changed from 'inactive' to 'listening'
+2025-02-08 20:35:50.601 - RealTimeSTT: root - DEBUG - Waiting for recording start
+2025-02-08 20:35:50.686 - RealTimeSTT: root - INFO - voice activity detected
+2025-02-08 20:35:50.686 - RealTimeSTT: root - INFO - recording started
+2025-02-08 20:35:50.686 - RealTimeSTT: root - INFO - State changed from 'listening' to 'recording'
+2025-02-08 20:35:50.686 - RealTimeSTT: root - DEBUG - Waiting for recording stop
+2025-02-08 20:35:52.026 - RealTimeSTT: root - INFO - recording stopped
+2025-02-08 20:35:52.027 - RealTimeSTT: root - DEBUG - No samples removed, final audio length: 37888
+2025-02-08 20:35:52.027 - RealTimeSTT: root - INFO - State changed from 'recording' to 'inactive'
+2025-02-08 20:35:52.061 - RealTimeSTT: root - INFO - State changed from 'inactive' to 'transcribing'
+2025-02-08 20:35:52.063 - RealTimeSTT: root - DEBUG - Adding transcription request, no early transcription started
+2025-02-08 20:35:52.064 - RealTimeSTT: root - DEBUG - Receive from parent_transcription_pipe after sendiung transcription request, transcribe_count: 1
+2025-02-08 20:35:52.907 - RealTimeSTT: root - INFO - State changed from 'transcribing' to 'inactive'
+2025-02-08 20:35:52.931 - RealTimeSTT: root - DEBUG - Model tiny completed transcription in 0.87 seconds
+2025-02-08 20:35:53.933 - RealTimeSTT: root - INFO - Setting listen time
+2025-02-08 20:35:53.933 - RealTimeSTT: root - INFO - State changed from 'inactive' to 'listening'
+2025-02-08 20:35:53.935 - RealTimeSTT: root - DEBUG - Waiting for recording start
+2025-02-08 20:35:55.676 - RealTimeSTT: root - INFO - voice activity detected
+2025-02-08 20:35:55.676 - RealTimeSTT: root - INFO - recording started
+2025-02-08 20:35:55.676 - RealTimeSTT: root - INFO - State changed from 'listening' to 'recording'
+2025-02-08 20:35:55.677 - RealTimeSTT: root - DEBUG - Waiting for recording stop
+2025-02-08 20:35:56.956 - RealTimeSTT: root - INFO - recording stopped
+2025-02-08 20:35:56.957 - RealTimeSTT: root - DEBUG - No samples removed, final audio length: 36864
+2025-02-08 20:35:56.957 - RealTimeSTT: root - INFO - State changed from 'recording' to 'inactive'
+2025-02-08 20:35:56.997 - RealTimeSTT: root - INFO - State changed from 'inactive' to 'transcribing'
+2025-02-08 20:35:56.998 - RealTimeSTT: root - DEBUG - Adding transcription request, no early transcription started
+2025-02-08 20:35:57.011 - RealTimeSTT: root - DEBUG - Receive from parent_transcription_pipe after sendiung transcription request, transcribe_count: 1
+2025-02-08 20:35:57.755 - RealTimeSTT: root - INFO - State changed from 'transcribing' to 'inactive'
+2025-02-08 20:35:57.761 - RealTimeSTT: root - DEBUG - Model tiny completed transcription in 0.76 seconds
+2025-02-08 20:35:58.763 - RealTimeSTT: root - INFO - Setting listen time
+2025-02-08 20:35:58.763 - RealTimeSTT: root - INFO - State changed from 'inactive' to 'listening'
+2025-02-08 20:35:58.765 - RealTimeSTT: root - DEBUG - Waiting for recording start
+2025-02-08 20:35:59.909 - RealTimeSTT: root - DEBUG - No samples removed, final audio length: 0
+2025-02-08 20:35:59.909 - RealTimeSTT: root - INFO - State changed from 'listening' to 'inactive'
+2025-02-08 20:36:01.020 - RealTimeSTT: root - INFO - Setting listen time
+2025-02-08 20:36:01.020 - RealTimeSTT: root - INFO - State changed from 'inactive' to 'listening'
+2025-02-08 20:36:01.021 - RealTimeSTT: root - DEBUG - Waiting for recording start
+2025-02-08 20:36:01.144 - RealTimeSTT: root - INFO - KeyboardInterrupt in wait_audio, shutting down
+2025-02-08 20:36:01.144 - RealTimeSTT: root - DEBUG - Finishing recording thread
+2025-02-08 20:36:01.145 - RealTimeSTT: root - DEBUG - Terminating reader process
+2025-02-08 20:36:01.145 - RealTimeSTT: root - DEBUG - Terminating transcription process
+2025-02-08 20:36:01.145 - RealTimeSTT: root - DEBUG - Finishing realtime thread
+2025-02-08 20:36:01.258 - RealTimeSTT: root - INFO - KeyboardInterrupt in text() method
+2025-02-08 20:36:01.258 - RealTimeSTT: root - INFO - recording stopped
