@@ -1,14 +1,14 @@
-import time
-import os
 import asyncio
 import helpers
+import os
 
 import sys
 import sounddevice as sd
 import spacy
-import pyaudio
 from yuto_kun import YutoKun
-import sherpa_onnx
+
+import assemblyai as aai
+
 
 ##########################################################################################
 # Voice Recorder
@@ -18,18 +18,12 @@ import sherpa_onnx
 ##########################################################################################
 class VoiceActivatedRecorder:
 	def __init__(self,
-				 device_name=None,
-				 intent_detection_model_filepath="./models/intent_detection_model/",
-				 speech_recognizer_model_filepath="./models/speech_recognizer_model/sherpa-onnx-streaming-zipformer-en-2023-06-26/",
-				 emotion_lexicon_filepath="./data/NRC-Emotion-Lexicon-Wordlevel-v0.92.txt"
-				 ):
-
-		self._device_name = device_name
-		self._device_id = 0
-		self._intent_detection_model_filepath = intent_detection_model_filepath
-		self._speech_recognizer_model_filepath = speech_recognizer_model_filepath
+			     emotion_lexicon_filepath="data/NRC-Emotion-Lexicon-Wordlevel-v0.92.txt",
+				 intent_detection_model_filepath="./models/intent_detection_model/"):
+		
 		self._emotion_lexicon_filepath = emotion_lexicon_filepath
-		self._sample_rate = 16000 # Model was trained with 16kHz sample rate
+		self._intent_detection_model_filepath = intent_detection_model_filepath
+		self._transcriber = None
 
 			# Spacy NLP
 		self._nlp = spacy.load("en_core_web_sm")
@@ -45,65 +39,22 @@ class VoiceActivatedRecorder:
 	##########################################################################################
 	async def start(self):
 		print("******** Starting Voice Activated Recorder ********")
-
-			# Check for input devices
-		devices = sd.query_devices()
-		if len(devices) == 0:
-			print("No microphone devices found")
-			sys.exit(-1)
-
-			# Get default microphone device if we didn't specify one
-		if self._device_name is None:
-			self._device_id = sd.default.device[0]
-			self._device_name = devices[self._device_id]["name"]
-			print(f'Using default input device: {devices[self._device_id]["name"]}')
-			
-			# Otherwise, find the specified device
-		else:
-			device = next((d for d in devices if self._device_name.lower() in d['name'].lower()), None)
-			if not device:
-				print(f"Input device '{self._device_name}' not found. Switching to default")
-				self._device_id = sd.default.device[0]
-				self._device_name = devices[self._device_id]["name"]
-			else:
-				self._device_id = device['index']
-
+		
 		print("Loading Speech Recognizer Model...")
+		self._start_assemblyai()
 
 			# Load speech recognition model and create a recognizer
-		self._speech_recognizer = sherpa_onnx.OnlineRecognizer.from_transducer(
-			tokens=self._speech_recognizer_model_filepath+"tokens.txt",
-			encoder=self._speech_recognizer_model_filepath+"encoder-epoch-99-avg-1-chunk-16-left-128.onnx",
-			decoder=self._speech_recognizer_model_filepath+"decoder-epoch-99-avg-1-chunk-16-left-128.onnx",
-			joiner=self._speech_recognizer_model_filepath+"joiner-epoch-99-avg-1-chunk-16-left-128.onnx",
-			num_threads=1,
-			sample_rate=self._sample_rate, 
-			feature_dim=80,
-			decoding_method="modified_beam_search",
-			enable_endpoint_detection=True,
-			rule1_min_trailing_silence=2.4,
-        	rule2_min_trailing_silence=1.2,
-        	rule3_min_utterance_length=300,
-			max_active_paths=4,
-			provider="cpu",
-			blank_penalty=0.0,
-			hotwords_file=self._speech_recognizer_model_filepath+"hotwords.txt",
-			hotwords_score=2.0,
-			modeling_unit="bpe",
-			bpe_vocab=self._speech_recognizer_model_filepath+"bpe.vocab"
-    	)
-		self._recognizer_stream = self._speech_recognizer.create_stream()
-		print(f"Speech Recognizer Model loaded from: {self._intent_detection_model_filepath}")
+		print(f"Speech Recognizer Model loaded from: AssemblyAI")
 
 			# Load in the emotion lexicon for sentiment analysis
-		self._load_nrc_lexicon("data/NRC-Emotion-Lexicon-Wordlevel-v0.92.txt")
+		self._load_nrc_lexicon(self._emotion_lexicon_filepath)
 		print(f"Emotion lexicon loaded from: {self._emotion_lexicon_filepath}")
 
 			# Load the trained intent detection model
 		self._nlp_intent_model = spacy.load(self._intent_detection_model_filepath)
 		print(f"Intent Detection Model loaded from: {self._intent_detection_model_filepath}")
 
-		print(f"Started Voice Recorder ({self._device_name})")
+		print(f"Started Voice Recorder")
 
 	##########################################################################################
 	# Main loop
@@ -111,40 +62,52 @@ class VoiceActivatedRecorder:
 	# Ref: https://github.com/k2-fsa/sherpa-onnx/blob/master/python-api-examples/speech-recognition-from-microphone-with-endpoint-detection.py
 	##########################################################################################
 	async def run(self):
-		block_size = int(0.1 * self._sample_rate) # Read in 0.1 seconds at a time
-
-			# Stream audio to the recognizer
-		async for block in self._audio_stream_generator(block_size):
-			block = block.reshape(-1)
-			self._recognizer_stream.accept_waveform(self._sample_rate, block)
-			
-				# Decode audio
-			while self._speech_recognizer.is_ready(self._recognizer_stream):
-				self._speech_recognizer.decode_stream(self._recognizer_stream)
-
-			is_endpoint = self._speech_recognizer.is_endpoint(self._recognizer_stream)
-			last_result = ""
-
-				# Get the result
-			result = self._speech_recognizer.get_result(self._recognizer_stream)
-			if result and last_result != result:
-				last_result = result
-				print("\r{}".format(result), end="", flush=True)
-
-					# If we're done with the sentence
-				if is_endpoint:
-					print("Reached Endpoint!")
-					if result:
-						await self._handle_recognition_result(result)
-
-					self._speech_recognizer.reset(self._recognizer_stream)
-					print("Reset Stream!")
+		pass
 
 	##########################################################################################
 	# Stops the audio input stream and releases resources
 	##########################################################################################
 	async def stop(self):
-		print(f"Stopping voice recorder ({self._device_name})")
+		self._transcriber.close()
+		print(f"Stopping voice recorder")
+
+	##########################################################################################
+	# Starts up AssemblyAI
+	##########################################################################################
+	def _start_assemblyai(self):
+		aai.settings.api_key = "fb288a2b21c24469a69a068e50425cc0"#os.environ.get("ASSEMBLYAI_API_KEY")
+
+		def on_open(session_opened: aai.RealtimeSessionOpened):
+			print("AssemblyAI Session ID:", session_opened.session_id)
+
+		def on_data(transcript: aai.RealtimeTranscript):
+			if not transcript.text:
+				return
+
+			if isinstance(transcript, aai.RealtimeFinalTranscript):
+				print(transcript.text, end="\r\n")
+			else:
+				print(transcript.text, end="\r")
+
+		def on_error(error: aai.RealtimeError):
+			print("An error occurred:", error)
+
+		def on_close():
+			print("Closing Session")
+
+		self._transcriber = aai.RealtimeTranscriber(
+			sample_rate=16_000,
+			on_data=on_data,
+			on_error=on_error,
+			on_open=on_open,
+			on_close=on_close,
+			word_boost=["Yuto", "Yuto kun", "yuto", "yuto kun"],
+			end_utterance_silence_threshold=500
+		)
+		self._transcriber.connect()
+
+		microphone_stream = aai.extras.MicrophoneStream(sample_rate=16_000)
+		self._transcriber.stream(microphone_stream)
 
 	##########################################################################################
 	# Handles intent detection and sentiment analysis and then feeds the result
