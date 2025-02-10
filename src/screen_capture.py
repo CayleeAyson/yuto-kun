@@ -237,13 +237,13 @@ class ScreenCapture():
 
 		1. Analyze the provided sequence of screenshots to understand the events, user actions, and information displayed on the screen over time.
 		2. Based on your analysis, provide a concise summary of the key events that occurred in the sequence.
-		3. **Classify the noteworthiness of the summarized event** on a scale of 1 to 5, where 1 is 'not noteworthy' and 5 is 'highly noteworthy'.
+		3. **Classify the noteworthiness of the summarized event** on a scale of 1 to 10, where 1 is 'not noteworthy' and 10 is 'highly noteworthy'.
 		4. **Categorize the event into one or more relevant event types** from the following list: 'Gameplay Event', 'Chat Interaction', 'VTuber Action', 'Story/Lore Event', 'Technical Event', 'Donation/Subscription', 'Glitch/Unexpected', 'Other'. You can add more specific subtypes within these categories if relevant (e.g., 'Gameplay Event - Quest Completion').
 		
 		**Context:** Computer Screen & Digital Interface (gameplay, UI).
 		**Detail Level:** Focus on summarizing every event and change.
 		**Sequence:** Pay attention to the temporal progression of events across the sequence.
-		**Noteworthiness Scale:** 1 (Not Noteworthy) - 5 (Highly Noteworthy). Consider factors like user interaction significance, plot progression, novelty, emotional impact.
+		**Noteworthiness Scale:** 1 (Not Noteworthy) - 10 (Highly Noteworthy). Consider factors like user interaction significance, plot progression, novelty, emotional impact.
 
 		1. Understand that you are analyzing screenshots of a computer screen, specifically showing gameplay, software interfaces, or other digital content. Interpret the visuals within this context.
 		2. Pay attention to User Interface (UI) elements, text, icons, menus, windows, and other interactive elements visible on the screen to understand events and user actions.

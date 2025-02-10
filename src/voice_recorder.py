@@ -13,6 +13,8 @@ import sys
 
 from google.cloud.speech_v2.types import cloud_speech as cloud_speech_types
 
+IS_LOGGING_INTERIM = False
+
 ##########################################################################################
 # Voice Recorder
 #  - Constantly polls mic to test for decibel levels
@@ -80,36 +82,23 @@ class VoiceActivatedRecorder:
 				self._device_id = device['index']
 
 			# Connect to Google Cloud Speech-to-Text
-		print("Connecting to Google Cloud Speech-to-Text in us-west1 region")
-		self._googleclient = speech.SpeechAsyncClient() # Correct: Explicit region 
-		#self._googleclient = speech.SpeechAsyncClient(client_options={"api_endpoint": "us-west1-speech.googleapis.com:443"}) # Correct: Explicit region 
-
-
-		'''
-			# Phrase set so that google can boost certain words
-		phrases = [cloud_speech_types.PhraseSet.Phrase(value="Yuto-kun",  boost=20),
-				   cloud_speech_types.PhraseSet.Phrase(value="Yuto kun",  boost=20),
-				   cloud_speech_types.PhraseSet.Phrase(value="Hey, Yuto.", 	  boost=20),
-				   cloud_speech_types.PhraseSet.Phrase(value="Hey, Yuto-kun.", 	  boost=20),
-				   cloud_speech_types.PhraseSet.Phrase(value="Hi, Yuto.", 	  boost=20),
-				   cloud_speech_types.PhraseSet.Phrase(value="Hi, Yuto-kun.", 	  boost=20),
-				   cloud_speech_types.PhraseSet.Phrase(value="Yuto", 	  boost=20),
-				   cloud_speech_types.PhraseSet.Phrase(value="Yuto", 	  boost=20),
-				   cloud_speech_types.PhraseSet.Phrase(value="Yuto", 	  boost=20),
-				   cloud_speech_types.PhraseSet.Phrase(value="Yuto", 	  boost=20),
-				   cloud_speech_types.PhraseSet.Phrase(value="Yuto", 	  boost=20),
-				   cloud_speech_types.PhraseSet.Phrase(value="Yuto", 	  boost=20),
-				   cloud_speech_types.PhraseSet.Phrase(value="you toe",   boost=-20),
-				   cloud_speech_types.PhraseSet.Phrase(value="you do",    boost=-20),
-				   cloud_speech_types.PhraseSet.Phrase(value="Ito",  	  boost=-20),
-				   cloud_speech_types.PhraseSet.Phrase(value="you tokun", boost=-20),
-				   cloud_speech_types.PhraseSet.Phrase(value="You don't",  boost=-20),
-				   cloud_speech_types.PhraseSet.Phrase(value="you tell",  boost=-20)]
-		phrase_set = speech.PhraseSet(phrases=phrases)
-		'''
-		#adaptation_phrase_set = speech.SpeechAdaptation.AdaptationPhraseSet(inline_phrase_set=phrase_set)
+		print("Connecting to Google Cloud Speech-to-Text")
+		self._googleclient = speech.SpeechAsyncClient()
+	
+			# Phrase set containing "Yuto-kun", to help Google recognize him
 		adaptation_phrase_set = speech.SpeechAdaptation.AdaptationPhraseSet(phrase_set="projects/98342460527/locations/global/phraseSets/yuto-kun")
 		
+			# Normalization entries. Replaces certain phrases from the transcription with another phrase
+		normalization_entries = [speech.TranscriptNormalization.Entry(search="You tokun", replace="Yuto-kun", case_sensitive=False),
+								 speech.TranscriptNormalization.Entry(search="You token", replace="Yuto-kun", case_sensitive=False),
+								 speech.TranscriptNormalization.Entry(search="You duncan", replace="Yuto-kun", case_sensitive=False),
+								 speech.TranscriptNormalization.Entry(search="You takun", replace="Yuto-kun", case_sensitive=False),
+								 speech.TranscriptNormalization.Entry(search="You tell kun", replace="Yuto-kun", case_sensitive=False),
+								 speech.TranscriptNormalization.Entry(search="You tell", replace="Yuto", case_sensitive=False),
+						   		 speech.TranscriptNormalization.Entry(search="Ito", replace="Yuto", case_sensitive=False),
+						   		 speech.TranscriptNormalization.Entry(search="You tom", replace="Yuto", case_sensitive=False),
+						   		 speech.TranscriptNormalization.Entry(search="You toe", replace="Yuto", case_sensitive=False)]
+
 			# Set up Google Cloud Speech-to-Text API
 		self._recognition_config = speech.RecognitionConfig(
 			explicit_decoding_config=speech.ExplicitDecodingConfig(
@@ -127,13 +116,13 @@ class VoiceActivatedRecorder:
 				enable_spoken_emojis=True,
 				profanity_filter=False
 			),
-			adaptation=speech.SpeechAdaptation(phrase_sets=[adaptation_phrase_set])
+			adaptation=speech.SpeechAdaptation(phrase_sets=[adaptation_phrase_set]),
+			transcript_normalization=speech.TranscriptNormalization(entries=normalization_entries)
 		)
-		
-		speech.CustomClass()
-		speech.CustomClass.ClassItem()
-		self._streaming_config = cloud_speech_types.StreamingRecognitionConfig(config=self._recognition_config)
 
+		streaming_features = speech.StreamingRecognitionFeatures(interim_results=True)
+		self._streaming_config = cloud_speech_types.StreamingRecognitionConfig(config=self._recognition_config, 
+																		 	   streaming_features=streaming_features)
 			# Load in the emotion lexicon for sentiment analysis
 		self._load_nrc_lexicon(self._emotion_lexicon_filepath)
 		print(f"Emotion lexicon loaded from: {self._emotion_lexicon_filepath}")
@@ -148,9 +137,6 @@ class VoiceActivatedRecorder:
 	# Ref: https://github.com/k2-fsa/sherpa-onnx/blob/master/python-api-examples/speech-recognition-from-microphone-with-endpoint-detection.py
 	##########################################################################################
 	async def run(self):
-		stream_id = 0
-
-		print("Entering main loop...")
 			# Main loop
 		while True:
 				# Generator that yields the config first, then yields our audio data wrapped in a
@@ -158,7 +144,6 @@ class VoiceActivatedRecorder:
 			async def request_generator(audio_generator):
 				config_request = cloud_speech_types.StreamingRecognizeRequest(
 					recognizer="projects/98342460527/locations/global/recognizers/yuto-kun-speech-recognizer-global",
-					#recognizer="projects/98342460527/locations/us-west1/recognizers/yuto-kun-speech-recognizer",
 					streaming_config=self._streaming_config
 				)
 				yield config_request
@@ -167,13 +152,10 @@ class VoiceActivatedRecorder:
 					audio_bytes = audio_chunk.tobytes()
 					yield cloud_speech_types.StreamingRecognizeRequest(audio=audio_bytes)
 
-			print(f"Starting google stream: stream_id = {stream_id}")
 			request_stream = request_generator(self._audio_stream_generator()) # Get the async generator object directly
 
-			print("Starting google stream")
+			print("Starting Audio Stream to Google Speech-to-Text")
 			response_stream = await self._googleclient.streaming_recognize(requests=request_stream) # AWAIT streaming_recognize
-
-			print(f"Streaming recognize: Stream started {stream_id}")
 
 				# Set a timer on the stream, because google audio streaming cuts you off
 				# after 5 seconds
@@ -183,8 +165,6 @@ class VoiceActivatedRecorder:
 						# Skip responses with no results
 					# CORRECT ITERATION - Use async for to iterate over response_stream ASYNCHRONOUSLY
 					async for response in response_stream: # Use async for HERE
-
-						print("Got response!")
 						if not response.results:
 							continue
 						result = response.results[0]
@@ -195,9 +175,9 @@ class VoiceActivatedRecorder:
 						transcript = result.alternatives[0].transcript
 						if result.is_final:
 							await self._handle_recognition_result(transcript)
-							print(f"Final Transcript: {transcript}")
-						else:
-							print(f"Interim Transcript: {transcript}", end='\r')
+
+						elif IS_LOGGING_INTERIM is True:
+								print(f"Interim Transcript: {transcript}", end='\r')
 
 					# Break out of main loop on interrupt
 				except KeyboardInterrupt:
@@ -207,7 +187,6 @@ class VoiceActivatedRecorder:
 				except asyncio.CancelledError as e: # Catch asyncio.CancelledError specifically
 					print(f"Stream cancelled (asyncio.CancelledError): {e}") # Log CancelledError
 					print(f"CancelledError Details: {e}") # Print CancelledError details
-					print(f"Attempting to restart stream: stream_id = {stream_id}") # Include stream_id in restart message
 					await asyncio.sleep(1)
 					break
 
@@ -215,8 +194,6 @@ class VoiceActivatedRecorder:
 					print(f"An error occurred during streaming: Type: {type(e)}, Error: {e}") # More specific error info
 					print("Attempting to restart stream...")
 					await asyncio.sleep(1)
-
-			stream_id += 1
 
 	##########################################################################################
 	# Stops the audio input stream and releases resources
@@ -380,8 +357,7 @@ async def main():
 		await recorder.start()
 		print("Press Ctrl+C to exit.")
 
-		while True:
-			await recorder.run()
+		await recorder.run()
 
 	except KeyboardInterrupt:
 		print("\nKeyboard interrupt received. Exiting...")
