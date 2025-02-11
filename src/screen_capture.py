@@ -73,12 +73,14 @@ class ScreenCapture():
 	# Starts resources
 	##########################################################################################
 	async def start(self):
-		self._logger.info("******** Starting Screen Capture ********")
+		self._logger.info("*** Starting Screen Capture ***")
+		self._logger.info("*** Started Screen Capture ***")
 
 	##########################################################################################
 	# Run coroutines
 	##########################################################################################
 	async def run(self):
+		self._logger.info(f"Capturing frame every {1.0/self._capture_fps} seconds...")
 		async with asyncio.TaskGroup() as tg:
 			tg.create_task(helpers.run_periodically(self._capture, 1.0/self._capture_fps))
 
@@ -86,7 +88,9 @@ class ScreenCapture():
 	# Releases resources
 	##########################################################################################
 	async def stop(self):
+		self._logger.info("*** Stopping Screen Capture ***")
 		self._cam.release()
+		self._logger.info("*** Stopped Screen Capture ***")
 
 	##########################################################################################
 	# Takes a screenshot of the screen and stores it in a PIL image. Returns the PIL image

@@ -6,7 +6,7 @@ import asyncio
 import websockets
 import json
 from enum import Enum
-
+import helpers
 ##########################################################################################
 # VTube Studio API:
 #   https://github.com/DenchiSoft/VTubeStudio?tab=readme-ov-file#event-api
@@ -31,6 +31,8 @@ class VTubeClient:
         self._auth_token = None
         self._current_expression = None
         
+        self._logger = helpers.init_logger(__name__)
+
     # Define expression states here:
     ##########################################################################################
     """
@@ -43,23 +45,27 @@ class VTubeClient:
     # Closes websocket.
     ##########################################################################################
     async def close_web_socket(self):
+        self._logger.info("*** Stopping VTube Client ***")
         if self._web_socket:
             await self._web_socket.close()
+
+        self._logger.info("*** Stopped VTube Client ***")
 
     ##########################################################################################
     # Creates a websocket and connects to VTube Studio
     ##########################################################################################
     async def authenticate_and_connect(self):
-        print("******** Starting VTube Client ********")
+        self._logger.info("*** Starting VTube Client ***")
 
-        if self._web_socket: # If we're already connected, no need to do it again
-            return
-
-        self._web_socket = await websockets.connect(self._uri)
-
-        # json.dumps() turns a python dictionary into a json string
-        # json.loads turns a json string into a python dictionary
-
+        try:
+            self._web_socket = await websockets.connect(self._uri)
+        except Exception as e:
+            self._logger.critical(f"Error while connecting to websocket: {e}")
+            exit(-1)
+ 
+        self._logger.info("Connected to websocket successfully")
+        
+        self._logger.info("Awaiting auth token...")
             # Request auth token
         auth_request = {
             "apiName": "VTubeStudioPublicAPI",
@@ -70,8 +76,11 @@ class VTubeClient:
                 "pluginDeveloper": "twilli"
             }
         }
-        await self._web_socket.send(json.dumps(auth_request))
-
+        try:
+            await self._web_socket.send(json.dumps(auth_request))
+        except Exception as e:
+            self._logger.critical(f"Error while sending auth request to websocket: {e}")
+        
             # Receive the response
         auth_response = await self._web_socket.recv()
         auth_data = json.loads(auth_response)
@@ -90,11 +99,15 @@ class VTubeClient:
                 "authenticationToken": self._auth_token
             }
         }
-        await self._web_socket.send(json.dumps(connect_request))
+        try:
+            await self._web_socket.send(json.dumps(connect_request))
+        except Exception as e:
+            self._logger.critical(f"Error while sending connection request: {e}")
 
             # Receive the response
         connect_response = await self._web_socket.recv()
-        print(json.loads(connect_response))
+        self._logger.debug(json.loads(connect_response))
+        self._logger.info("*** Started VTube Client ***")
 
     ##########################################################################################
     # Get all expression states

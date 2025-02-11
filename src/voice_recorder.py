@@ -41,7 +41,7 @@ class VoiceActivatedRecorder:
 	# Starts the audio input stream
 	##########################################################################################
 	async def start(self):
-		self._logger.info("******** Starting Voice Activated Recorder ********")
+		self._logger.info("*** Starting Voice Recorder ***")
 
 			# Check for input devices
 		self._logger.info("Checking for input devices...")
@@ -108,6 +108,8 @@ class VoiceActivatedRecorder:
 		streaming_features = speech.StreamingRecognitionFeatures(interim_results=True)
 		self._streaming_config = cloud_speech_types.StreamingRecognitionConfig(config=self._recognition_config, 
 																		 	   streaming_features=streaming_features)
+		
+		self._logger.info("*** Started Voice Recorder ***")
 
 	##########################################################################################
 	# Main loop
@@ -156,12 +158,12 @@ class VoiceActivatedRecorder:
 							await self._handle_recognition_result(transcript)
 							if time.time() - start_time > self._stream_restart_time: # Restart stream if time elapsed
 								break
-						else:
-							self._logger.debug(f"Interim Transcript: {transcript}")
+						#else:
+							#self._logger.debug(f"Interim Transcript: {transcript}")
 
 					# Break out of main loop on interrupt
 				except KeyboardInterrupt:
-					self._logger.info("\nStopping transcription.")
+					self._logger.info("Stopping transcription.")
 					return
 
 				except asyncio.CancelledError as e: 
@@ -172,7 +174,6 @@ class VoiceActivatedRecorder:
 
 				except Exception as e:
 					self._logger.error(f"An error occurred during streaming: Type: {type(e)}, Error: {e}")
-					self._logger.info("Attempting to restart stream...")
 					await asyncio.sleep(1)
 			
 			stream_id += 1
@@ -182,6 +183,7 @@ class VoiceActivatedRecorder:
 	##########################################################################################
 	async def stop(self):
 		self._logger.info(f"Stopping voice recorder")
+		self._logger.info(f"Stopped voice recorder")
 
 	##########################################################################################
 	# Audio stream. Generator function.
@@ -229,7 +231,7 @@ class VoiceActivatedRecorder:
 		self._logger.info(f"Text Recognized: {text}") 
 		
 		if __name__ != "__main__":
-			YutoKun.get_instance().give_context(
+			await YutoKun.get_instance().give_context(
 				source="voice_recorder",
 				content=text,
 				data_type="message")

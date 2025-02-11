@@ -6,7 +6,7 @@ from spacy.training import Example
 ##########################################################################################
 # Train intent detector
 ##########################################################################################
-def train_spacy_textcat(train_data, output_path=None, n_iter=20, model_name="intent_detector_model"):
+def train_spacy_textcat(train_data, output_path=None, n_iter=20):
 
 	# Load a pre-trained model (faster training, may need less data)
 	if "en_core_web_sm" in spacy.util.get_installed_models():
@@ -62,18 +62,18 @@ def train_spacy_textcat(train_data, output_path=None, n_iter=20, model_name="int
 
 ##########################################################################################
 # Main entry point
-#  - Training data needs to be in the format: "data \t label \n"
+#  - Training data needs to be in the format: "label \t data \n"
 ##########################################################################################
 if __name__ == "__main__":
 	training_data = []
-	intent_labels = ["[SWITCH_TO_TALKING_TO_YUTO]", 
-					 "[SWITCH_TO_TALKING_TO_CHAT]",
-					 "[NO_SWITCH]"]
+	intent_labels = ["[MANDATORY]", 
+					 "[SOMETIMES]",
+					 "[NEVER]"]
 
 		# Default arguments
 	if len(sys.argv) == 1:
-		input_filepath = "./training_data/textcat/textcat_enterstate.txt"
-		output_filepath = "./models/textcat_enterstate"
+		input_filepath = "./training_data/textcat/textcat_response_worth.txt"
+		output_filepath = "./models/textcat_response_worth"
 
 		# Make sure we have correct number of arguments
 	elif len(sys.argv) != 3:
@@ -83,8 +83,6 @@ if __name__ == "__main__":
 		input_filepath = sys.argv[1]
 		output_filepath = sys.argv[2]
 
-
-	sentence_separator = " "
 		# Read data
 	try:
 		with open(input_filepath, 'r', encoding='utf-8') as file:
@@ -94,8 +92,8 @@ if __name__ == "__main__":
 					continue
 
 				parts = line.split('\t')
-				if len(parts) != 2: # Expect 3 parts now: prev_sentence, current_sentence, label
-					print(f"Warning (Line {line_number}): Skipping line due to incorrect format (expected 3 parts: prev_sentence\\tcurrent_sentence\\tlabel): '{line}'")
+				if len(parts) != 2: # Expect 2 parts seperated by tab, [label] sentence
+					print(f"Warning (Line {line_number}): Skipping line due to incorrect format (expected 2 parts: label, sentence): '{line}'")
 					continue
 
 				label, sentence = parts[0], parts[1]
@@ -108,7 +106,7 @@ if __name__ == "__main__":
 				for intent_label in intent_labels:
 					cats_annotation["cats"][intent_label] = 1.0 if intent_label == label else 0.0
 
-				training_data.append((sentence, cats_annotation)) # Use context_text as the text input
+				training_data.append((sentence, cats_annotation))
 
 
 	except FileNotFoundError:

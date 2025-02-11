@@ -55,14 +55,13 @@ def get_timestamp():
 ##########################################################################################
 # Initializes logger for modules running as main
 #  - Reroutes logger to stdout if the module is running as main. Otherwise,
-#    it just returns the module logger.
+#    it just returns the root logger.
 #  - Meant to be used like this:
 #      self._logger = helpers.init_logger(__name__)
 ##########################################################################################
 def init_logger(module_name):
-    logger = logging.getLogger(module_name)
-
     if module_name == "__main__":
+        logger = logging.getLogger(module_name)
         logger.setLevel(logging.DEBUG)
 
         ch = logging.StreamHandler()
@@ -72,9 +71,22 @@ def init_logger(module_name):
         ch.setFormatter(formatter)
 
         logger.addHandler(ch)
+    else:
+        logger = logging.getLogger("main")
 
     return logger
 
+##########################################################################################
+# Extracts exceptions from exception group
+##########################################################################################
+def extract_exceptions(excgroup):
+    exceptions = []
+    for exc in excgroup.exceptions:
+        if isinstance(exc, ExceptionGroup):
+            exceptions.extend(extract_exceptions(exc))
+        else:
+            exceptions.append(exc)
+    return exceptions
 ##########################################################################################
 # Testing
 ##########################################################################################
