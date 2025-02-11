@@ -1,0 +1,30 @@
+############### COMMAND_DESCRIBE_SCREEN ###############
+[COMMAND_DESCRIBE_SCREEN]	What's on my screen?
+[COMMAND_DESCRIBE_SCREEN]	Hey Yuto, what's on my screen?
+[COMMAND_DESCRIBE_SCREEN]	Hey Yuto-kun, what's on my screen?
+[COMMAND_DESCRIBE_SCREEN]	What is going on?
+[COMMAND_DESCRIBE_SCREEN]	Yuto, what is going on?
+[COMMAND_DESCRIBE_SCREEN]	Yuto-kun, what is going on?
+[COMMAND_DESCRIBE_SCREEN]	Can you tell me what's on my screen?
+[COMMAND_DESCRIBE_SCREEN]	Can you tell me what's on my screen, Yuto?
+[COMMAND_DESCRIBE_SCREEN]	Can you tell me what's on my screen, Yuto-kun?
+[COMMAND_DESCRIBE_SCREEN]	Can you tell me what's happening right now?
+[COMMAND_DESCRIBE_SCREEN]	Can you tell me what's happening right now, Yuto?
+[COMMAND_DESCRIBE_SCREEN]	Can you tell me what's happening right now, Yuto-kun?
+[COMMAND_DESCRIBE_SCREEN]	What's happening right now?
+[COMMAND_DESCRIBE_SCREEN]	Yuto, what's happening right now?
+[COMMAND_DESCRIBE_SCREEN]	Yuto-kun, what's happening right now?
+[COMMAND_DESCRIBE_SCREEN]	Did you see what happened?
+[COMMAND_DESCRIBE_SCREEN]	Did you see what happened, Yuto?
+[COMMAND_DESCRIBE_SCREEN]	Did you see what happened, Yuto-kun?
+
+############### COMMAND_DESCRIBE_MOUSE ###############
+[COMMAND_DESCRIBE_MOUSE]	What am I hovering over?
+[COMMAND_DESCRIBE_MOUSE]	Hey Yuto, what am I hovering over?
+[COMMAND_DESCRIBE_MOUSE]	Hey Yuto-kun, what am I hovering over?
+[COMMAND_DESCRIBE_MOUSE]	Can you tell me what this is?
+[COMMAND_DESCRIBE_MOUSE]	Can you tell me what this is Yuto?
+[COMMAND_DESCRIBE_MOUSE]	Can you tell me what this is Yuto-kun?
+[COMMAND_DESCRIBE_MOUSE]	What am I circling right now?
+[COMMAND_DESCRIBE_MOUSE]	What am I circling right now, Yuto?
+[COMMAND_DESCRIBE_MOUSE]	What am I circling right now, Yuto-kun?

@@ -1,6 +1,7 @@
 import asyncio
 import datetime
 import numpy as np
+import logging
 
 _active_background_tasks = set()
 
@@ -50,6 +51,29 @@ def get_timestamp():
     time_stamp_string = time_stamp.strftime('%a %d %b %Y, %H:%M:%S.%f')
     #print(time_stamp_string)
     return time_stamp_string
+
+##########################################################################################
+# Initializes logger for modules running as main
+#  - Reroutes logger to stdout if the module is running as main. Otherwise,
+#    it just returns the module logger.
+#  - Meant to be used like this:
+#      self._logger = helpers.init_logger(__name__)
+##########################################################################################
+def init_logger(module_name):
+    logger = logging.getLogger(module_name)
+
+    if module_name == "__main__":
+        logger.setLevel(logging.DEBUG)
+
+        ch = logging.StreamHandler()
+        ch.setLevel(logging.DEBUG)
+
+        formatter = logging.Formatter('[%(levelname)s]: %(message)s')
+        ch.setFormatter(formatter)
+
+        logger.addHandler(ch)
+
+    return logger
 
 ##########################################################################################
 # Testing

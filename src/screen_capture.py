@@ -5,7 +5,6 @@ import base64
 import io
 import asyncio
 import pyautogui
-import helpers
 import time
 import os
 from google import genai
@@ -16,9 +15,7 @@ import sys
 import json
 
 from yuto_kun import YutoKun
-
-import logging
-logger = logging.getLogger(__name__) 
+import helpers
 
 ##########################################################################################
 # ScreenCapture
@@ -69,12 +66,14 @@ class ScreenCapture():
 
 			# The description of the current event
 		self._current_event_description = ""
+		
+		self._logger = helpers.init_logger(__name__)
 
 	##########################################################################################
 	# Starts resources
 	##########################################################################################
 	async def start(self):
-		print("******** Starting Screen Capture ********")
+		self._logger.info("******** Starting Screen Capture ********")
 
 	##########################################################################################
 	# Run coroutines
@@ -169,7 +168,7 @@ class ScreenCapture():
 				if combined_event_score >= EVENT_SCORE_START_THRESHOLD and self._frames_past_event == 0:
 					self._is_event_active = True
 					self._event_start_frame = last_frame
-					print("Event Triggered! ")
+					self._logger.info("Event Triggered!")
 
 					# If the event ended and we still need to get more frames, keep going
 				elif 1 <= self._frames_past_event <= NUM_BORDER_FRAMES:
@@ -189,7 +188,7 @@ class ScreenCapture():
 						right_idx = min(self._buffer_length-1, right_idx)
 
 						subset = list(self._frame_buffer)[left_idx:right_idx]
-						print("Creating moment with", {len(subset)}, "frames!")
+						self._logger.info(f"Creating moment with {len(subset)} frames!")
 						helpers.fire_and_forget(self._get_moment_description, subset)
 
 							# Reset 
@@ -207,7 +206,7 @@ class ScreenCapture():
 					self._is_event_active = False
 					self._event_end_frame = current_frame
 					self._frames_past_event = 1
-					print("Event ended!")
+					self._logger.info("Event ended!")
 
 	##########################################################################################
 	# Grabs the last moment description
@@ -220,7 +219,7 @@ class ScreenCapture():
 	##########################################################################################
 	async def _get_moment_description(self, frames):
 		if frames == None or len(frames) == 0:
-			print("Attempted to get description of empty list of frames!")
+			self._logger.error("Attempted to get description of empty list of frames!")
 			return
 		
 		SYSTEM_MESSAGE = f"""
@@ -280,16 +279,16 @@ class ScreenCapture():
 			},
 			"noteworthiness": {
 				"type": "integer",
-				"description": "Noteworthiness score of the event (1-5, 5 being highly noteworthy).",
+				"description": "Noteworthiness score of the event (1-10, 10 being highly noteworthy).",
 				"minimum": 1,
-				"maximum": 5
+				"maximum": 10
 			},
 			"event_types": {
 				"type": "array",
 				"description": "List of event types that best categorize the event.",
 				"items": {
 					"type": "string",
-					"description": "An event type category (e.g., 'Gameplay Event', 'Chat Interaction')."
+					"description": "An event type category (e.g., 'Gameplay Event', 'Story/Lore Event')."
 				}
 			},
 			"reasoning": {
@@ -335,7 +334,7 @@ class ScreenCapture():
 			print(f"Error: {e}")
 
 		print(description)
-		print("Time took to get moment description: ", time.time() - current_time)
+		self._logger.debug("Time took to get moment description: ", time.time() - current_time)
 
 			# **(...): The double asterisk ** is the dictionary unpacking operator. 
 			# When you unpack a dictionary inside another dictionary literal, 
@@ -356,7 +355,7 @@ class ScreenCapture():
 	##########################################################################################
 	async def get_hovered_object(self):
 		if self._last_captured_frame == None:
-			print("No last frame to find hovered object!")
+			self._logger.error("No last frame to find hovered object!")
 			return
 		
 		#print("Checking for hovered object...")
