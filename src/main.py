@@ -54,8 +54,6 @@ async def main():
 	except* Exception as egroup:
 		for exc in helpers.extract_exceptions(egroup):
 			logger.error(f"Caught exception on program start: {exc}")
-			
-
 	logger.info("[STARTED ALL MODULES]")
 
 		# Main loop
@@ -69,7 +67,6 @@ async def main():
 	except* Exception as egroup:
 		for exc in helpers.extract_exceptions(egroup):
 			logger.error(f"Caught exception on main program loop: {exc}")
-
 	logger.info("[EXITED MAIN LOOP]")
 
 		# Stop all the modules
@@ -83,8 +80,6 @@ async def main():
 	except* Exception as egroup:
 		for exc in helpers.extract_exceptions(egroup):
 			logger.error(f"Caught exception on program end: {exc}")
-
-
 	logger.info("[STOPPED ALL MODULES]")
 
 if __name__ == "__main__":

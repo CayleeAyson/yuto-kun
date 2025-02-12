@@ -30,8 +30,10 @@ class ScreenCapture():
 				 capture_fps=4,            # How many frames we capture per second
 				 max_frames_per_moment=16, # Maximum frames in a moment
 				 buffer_length=60,  	   # How many frames are we storing for conte
-				 event_cooldown=12):       # How many frames after a moment is created until we can make another one
+				 event_cooldown=12,		   # How many frames after a moment is created until we can make another one
+				 capture_period=10):       # If we haven't captured in (seconds), capture a moment       
 		
+
 			# Open up resources needed
 		self._cam = dxcam.create(device_idx=device_idx)
 		self._genai = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
@@ -40,6 +42,7 @@ class ScreenCapture():
 		self._max_frames_per_moment = max_frames_per_moment
 		self._buffer_length = buffer_length
 		self._event_cooldown = event_cooldown
+		self._capture_period = capture_period
 
 			# A frame is a list of dictionary objects that contain:
 			# "image", "timestamp", "mouse_pos"
@@ -57,6 +60,8 @@ class ScreenCapture():
 		self._event_end_frame = None
 		self._event_lock = asyncio.Lock()
 		self._event_cooldown_frames = 0
+
+		self._last_time_captured_moment = time.time()
 
 			# A list of moment descriptions
 			# A frame is a list of dictionary objects that contain:
@@ -160,19 +165,24 @@ class ScreenCapture():
 		EVENT_SCORE_START_THRESHOLD = 0.6
 		EVENT_SCORE_END_THRESHOLD = 0.1
 
-		NUM_BORDER_FRAMES = 4
+		NUM_BORDER_FRAMES = 2
 
 			# Make sure other tasks can't interfere while we're checking frames
 			# Probably unnecessary tbh
 		async with self._event_lock:
 				# If we're not already in an event
 			if self._is_event_active is False:
-					# If we reached the threshold, and the frames past event is not 0,
-					# then no event is taking place and we can start one
-				if combined_event_score >= EVENT_SCORE_START_THRESHOLD and self._frames_past_event == 0:
+				is_capture_period_up = time.time() - self._last_time_captured_moment > self._capture_period
+
+				if is_capture_period_up:
+					self._logger.debug("Capture period up... Triggering event!")
+					# If we reached the threshold or if the capture period is up, 
+					#  and the frames past event is not 0, then we aren't still capturing frames from the last event and can start one
+				if (combined_event_score >= EVENT_SCORE_START_THRESHOLD or is_capture_period_up) and self._frames_past_event == 0:
 					self._is_event_active = True
 					self._event_start_frame = last_frame
 					self._logger.info("Event Triggered!")
+					self._last_time_captured_moment = time.time()
 
 					# If the event ended and we still need to get more frames, keep going
 				elif 1 <= self._frames_past_event <= NUM_BORDER_FRAMES:
@@ -210,7 +220,7 @@ class ScreenCapture():
 					self._is_event_active = False
 					self._event_end_frame = current_frame
 					self._frames_past_event = 1
-					self._logger.info("Event ended!")
+					self._logger.debug("Event ended!")
 
 	##########################################################################################
 	# Grabs the last moment description
@@ -338,12 +348,12 @@ class ScreenCapture():
 			print(f"Error: {e}")
 
 		print(description)
-		self._logger.debug("Time took to get moment description: ", time.time() - current_time)
+		self._logger.debug(f"Time took to get moment description: {time.time() - current_time}")
 
 			# **(...): The double asterisk ** is the dictionary unpacking operator. 
 			# When you unpack a dictionary inside another dictionary literal, 
 			# it merges the key-value pairs from the unpacked dictionary into the surrounding dictionary.
-		YutoKun.get_instance().give_context(
+		await YutoKun.get_instance().give_context(
 					source=__name__,
 					content=description['summary'],
 					data_type="event",

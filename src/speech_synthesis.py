@@ -4,6 +4,7 @@ import sounddevice as sd
 import numpy as np
 
 import helpers
+import asyncio
 
 ##########################################################################################
 # Speech Synthesizer
@@ -13,8 +14,8 @@ import helpers
 class SpeechSynthesizer:
 	def __init__(self, 
 				 voice="en-US-SerenaMultilingualNeural",
-				 pitch="+18%",
-				 rate="1.2",
+				 pitch="+15%",
+				 rate="1",
 				 style="Shy",
 				 device_name="CABLE Input (VB-Audio Virtual Cable)",
 				 audio_format=speechsdk.SpeechSynthesisOutputFormat.Raw44100Hz16BitMonoPcm,
@@ -73,22 +74,30 @@ class SpeechSynthesizer:
 	#  - Uses SSML to control the speech synthesis
 	#    See: https://learn.microsoft.com/en-us/azure/ai-services/speech-service/speech-synthesis-markup-structure
 	##########################################################################################
-	def text_to_speech_to_device(self, text):
+	async def text_to_speech_to_device(self, text):
+		text = text.replace("\n", "")
+		text = text.replace(",", "")
+
+		print("speech: ", text)
+
 		try:
 			ssml_text = f"""
 			<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="http://www.w3.org/2001/mstts" xml:lang="en-US">
 				<voice name="{self.speech_config.speech_synthesis_voice_name}">
 					<mstts:express-as style="{self.style}">
-						<prosody pitch="{self.pitch}" rate="{self.rate}">
+						<prosody pitch="{self.pitch}" rate="{self.rate}" prunebreak="none">
 							{text}
 						</prosody>
 					</mstts:express-as>
 				</voice>
 			</speak>
 			"""
-
 			self._logger.debug("Attempting to synthesize speech")
-			result = self._synthesizer.speak_ssml_async(ssml_text).get()
+			
+				# Although the synthesis is asynchronous and non-blocking, getting the result isnt
+				# So we gotta run the "getting" on an asyncio thread and wait for it
+			future_result = self._synthesizer.speak_ssml_async(ssml_text)
+			result = await asyncio.to_thread(future_result.get)
 
 			if result.reason == speechsdk.ResultReason.SynthesizingAudioCompleted:
 				self._logger.debug("Speech synthesis succeeded.")
@@ -104,6 +113,12 @@ class SpeechSynthesizer:
 
 		except Exception as e:
 			self._logger.error("An error occurred:", str(e))
+
+	##########################################################################################
+	# Will wait until done speaking, then return
+	##########################################################################################
+	async def wait_till_done_speaking(self):
+		sd.wait()
 
 	##########################################################################################
 	# Starts the audio input stream
@@ -125,11 +140,20 @@ class SpeechSynthesizer:
 			# Clear audio buffer for the next voice message
 		self._audio_output_callback.clear_buffer()
 
+	##########################################################################################
+	# Stops voice
+	##########################################################################################
+	def stop_audio(self):
+		sd.stop()
+
 ##########################################################################################
 # Main test driver
-##########################################################################################
-if __name__ == "__main__":
+##########################################################################################a
+async def main():
 	TEXT = "This is a test of Azure Text-to-Speech being played on a specific device."
 
 	tts_player = SpeechSynthesizer()
 	tts_player.text_to_speech_to_device(TEXT)
+
+if __name__ == "__main__":
+	asyncio.run(main())

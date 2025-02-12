@@ -24,7 +24,7 @@ class VoiceActivatedRecorder:
 			  	 samplerate=16000,
 				 chunksize=1024,
 				 audio_format=pyaudio.paInt16,
-				 stream_restart_time=300):
+				 stream_restart_time=200):
 
 		self._device_name = device_name
 		self._device_id = 0
@@ -34,6 +34,8 @@ class VoiceActivatedRecorder:
 		self._stream_restart_time = stream_restart_time # Restart stream after this many seconds
 
 		self._googleclient = None
+		
+		self._is_talking = False
 
 		self._logger = helpers.init_logger(__name__)
 
@@ -150,12 +152,18 @@ class VoiceActivatedRecorder:
 						result = response.results[0]
 						if not result.alternatives:
 							continue
-
+						
+							# Once we start a sentence, let Yuto know
+						if self._is_talking is False:
+							self._is_talking = True
+							helpers.fire_and_forget(self._notify_started_speaking())
+			
 						transcript = result.alternatives[0].transcript
 
 							# If it's detected that we're done speaking
 						if result.is_final:
-							await self._handle_recognition_result(transcript)
+							self._is_talking = False
+							helpers.fire_and_forget(self._handle_recognition_result(transcript))
 							if time.time() - start_time > self._stream_restart_time: # Restart stream if time elapsed
 								break
 						#else:
@@ -223,6 +231,18 @@ class VoiceActivatedRecorder:
 
 		except Exception as e:
 			print(f"Error starting audio stream: {e}") # Log errors starting stream
+
+	##########################################################################################
+	# Tells Yuto we started speaking
+	##########################################################################################
+	async def _notify_started_speaking(self):
+		self._logger.info("Voice detected!")
+
+		if __name__ != "__main__":
+			await YutoKun.get_instance().give_context(
+				source="voice_recorder",
+				content="[START]",
+				data_type="message")
 
 	##########################################################################################
 	# Sends the voice data to Yuto
