@@ -203,7 +203,7 @@ class ScreenCapture():
 
 						subset = list(self._frame_buffer)[left_idx:right_idx]
 						self._logger.info(f"Creating moment with {len(subset)} frames!")
-						helpers.fire_and_forget(self._get_moment_description, subset)
+						helpers.fire_and_forget(self._get_moment_description, subset, is_capture_period_up)
 
 							# Reset 
 						self._frames_past_event = 0
@@ -231,93 +231,36 @@ class ScreenCapture():
 	##########################################################################################
 	# Asks GPT for a description of the current moment, given a list of frames
 	##########################################################################################
-	async def _get_moment_description(self, frames):
+	async def _get_moment_description(self, frames, is_periodic):
 		if frames == None or len(frames) == 0:
 			self._logger.error("Attempted to get description of empty list of frames!")
 			return
 		
 		SYSTEM_MESSAGE = f"""
-		You are a highly skilled visual analyst and event classifier. Your task is to provide a concise summary of the events depicted in computer screen capture sequences AND classify the noteworthiness and type of these events.
+		You are a highly skilled visual analyst and event classifier. 
+		Your task is to provide a concise summary of the events depicted in computer screen capture sequences.
 
-		Your objective is to analyze sequences of screenshots and:
-		1. **Summarize the events**, user actions, and information presented on the screen within the captured timespan.
-		2. **Classify the noteworthiness** of the summarized event.
-		3. **Categorize the event type(s)**.
+		**Summarize the events, user actions, and information presented on the screen within the captured timespan**.
 
 		You will receive {len(frames)} consecutive timestamped screenshots.
 
 		**Instructions:**
 
 		1. Analyze the provided sequence of screenshots to understand the events, user actions, and information displayed on the screen over time.
-		2. Based on your analysis, provide a concise summary of the key events that occurred in the sequence.
-		3. **Classify the noteworthiness of the summarized event** on a scale of 1 to 10, where 1 is 'not noteworthy' and 10 is 'highly noteworthy'.
-		4. **Categorize the event into one or more relevant event types** from the following list: 'Gameplay Event', 'Chat Interaction', 'VTuber Action', 'Story/Lore Event', 'Technical Event', 'Donation/Subscription', 'Glitch/Unexpected', 'Other'. You can add more specific subtypes within these categories if relevant (e.g., 'Gameplay Event - Quest Completion').
-		
+		2. Based on your analysis, provide a very brief and concise summary of the key events that occurred in the sequence.
+	
 		**Context:** Computer Screen & Digital Interface (gameplay, UI).
 		**Detail Level:** Focus on summarizing every event and change.
 		**Sequence:** Pay attention to the temporal progression of events across the sequence.
-		**Noteworthiness Scale:** 1 (Not Noteworthy) - 10 (Highly Noteworthy). Consider factors like user interaction significance, plot progression, novelty, emotional impact.
 
 		1. Understand that you are analyzing screenshots of a computer screen, specifically showing gameplay, software interfaces, or other digital content. Interpret the visuals within this context.
 		2. Pay attention to User Interface (UI) elements, text, icons, menus, windows, and other interactive elements visible on the screen to understand events and user actions.
 		3. When analyzing gameplay screenshots, consider game events, player actions, and game state changes.
 		4. Emphasize the transitions and changes *between* screenshots to understand the progression of actions and information.
 		5. You may include any speculations on what the user is doing or trying to do and on what is happening.
-		6. **For Noteworthiness Classification:** Consider events like level completion, significant chat interactions (donations, new subscribers, important questions), story progression, unexpected glitches, and emotional reactions as more noteworthy. Routine actions or minor changes are less noteworthy.
-		
-		**Output Format:**
-		**IMPORTANT: Your response MUST be valid JSON.**  The JSON output should conform to the schema provided in the API request.  
-		It must be a JSON object with the following keys: `timestamp`, `"summary"`, `"noteworthiness"`, and `"event_types"`.
-
-		For example, a valid JSON response would look like this:
-		```json
-		{{
-		"timestamp": "...",
-		"summary": "...",
-		"noteworthiness": ...,
-		"event_types": ["...", "..."],
-		"reasoning": "..."
-		}}
 		"""
-			# Output schema that Gemini must follow
-		response_schema = {
-		"type": "object",
-		"properties": {
-			"timestamp": {
-				"type": "string",
-				"description": "The timestamp of the first frame"
-			},
-			"summary": {
-				"type": "string",
-				"description": "A concise and descriptive summary of the events depicted in the screen capture sequence."
-			},
-			"noteworthiness": {
-				"type": "integer",
-				"description": "Noteworthiness score of the event (1-10, 10 being highly noteworthy).",
-				"minimum": 1,
-				"maximum": 10
-			},
-			"event_types": {
-				"type": "array",
-				"description": "List of event types that best categorize the event.",
-				"items": {
-					"type": "string",
-					"description": "An event type category (e.g., 'Gameplay Event', 'Story/Lore Event')."
-				}
-			},
-			"reasoning": {
-				"type": "string",
-				"description": "Short explanation of the classification and summary choices (optional)."
-			}
-		},
-		"required": [
-			"timestamp",
-			"summary",
-			"noteworthiness",
-			"event_types"
-		]
-		}
 
+		timestamp = frames[-1]["timestamp"]
 			# Ship all the frames to Gemini
 		content = []
 		for idx, frame in enumerate(frames, start=1):
@@ -338,11 +281,10 @@ class ScreenCapture():
 				contents=content,
 				config=types.GenerateContentConfig(
 					system_instruction=SYSTEM_MESSAGE,
-					response_mime_type="application/json"
+					temperature=1.0
 					)
 				)
-			
-			description = json.loads(response.text)
+			description = response.text
 
 		except Exception as e:
 			print(f"Error: {e}")
@@ -350,20 +292,14 @@ class ScreenCapture():
 		print(description)
 		self._logger.debug(f"Time took to get moment description: {time.time() - current_time}")
 
-			# **(...): The double asterisk ** is the dictionary unpacking operator. 
-			# When you unpack a dictionary inside another dictionary literal, 
-			# it merges the key-value pairs from the unpacked dictionary into the surrounding dictionary.
-		await YutoKun.get_instance().give_context(
-					source=__name__,
-					content=description['summary'],
-					data_type="event",
-					timestamp=description['timestamp'],
-					metadata={
-						"noteworthiness": description['noteworthiness'],
-						"event_types": description['event_types'],
-						**({"reasoning": description["reasoning"]} if "reasoning" in description else {})
-					}
-				)
+		if __name__ != "__main__":
+			await YutoKun.get_instance().give_context(
+						source=__name__,
+						content=description,
+						data_type="event",
+						timestamp=timestamp,
+						metadata={"is_periodic": is_periodic}
+					)
 	##########################################################################################
 	# Asks GPT what object we're hovering over
 	##########################################################################################

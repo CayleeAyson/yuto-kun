@@ -49,7 +49,6 @@ def normalize(value, min_val, max_val):
 def get_timestamp():
     time_stamp = datetime.datetime.now()
     time_stamp_string = time_stamp.strftime('%a %d %b %Y, %H:%M:%S.%f')
-    #print(time_stamp_string)
     return time_stamp_string
 
 ##########################################################################################

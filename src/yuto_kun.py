@@ -1,6 +1,10 @@
 import asyncio
 import random
 import os
+import sys
+
+if sys.stdout.encoding and sys.stdout.encoding.lower() != 'utf-8':
+	sys.stdout.reconfigure(encoding='utf-8')
 
 from google import genai
 from google.genai import types
@@ -116,8 +120,9 @@ class YutoKun():
 			await self._process_voice_recorder_input(data)
 
 		elif source == "screen_capture":
-			self._logger.debug("Processing screen_capture context...")
-			await self._process_screen_capture_input(data)
+		#	self._logger.debug("Processing screen_capture context...")
+		#	await self._process_screen_capture_input(data)
+			pass
 
 		#for message in self._message_history:
 		#	print(message)
@@ -172,7 +177,7 @@ class YutoKun():
 				)
 
 		text_response = response.text
-		self._logger.debug("Got Response: " + text_response)
+		self._logger.debug(f"Got Response: {text_response}")
 		self._logger.debug(f"Time took to get response: {time.time() - time_start}")
 
 			# Extract emotes from message
@@ -204,8 +209,8 @@ class YutoKun():
 				self._current_mood = YutoKun.Mood.ANGRY
 		
 			# Trigger avatar responses
-		helpers.fire_and_forget(self._speech_synthesizer.text_to_speech_to_device(text_response))
-		helpers.fire_and_forget(self._animate_vtuber(emotes))
+		helpers.fire_and_forget(self._speech_synthesizer.text_to_speech_to_device, text_response)
+		helpers.fire_and_forget(self._animate_vtuber, emotes)
 
 		return text_response
 
@@ -215,7 +220,7 @@ class YutoKun():
 	async def _process_voice_recorder_input(self, data):
 			# Check if it's a message to let us know we started speaking
 		if data["content"] == "[START]":
-			SpeechSynthesizer.stop_audio()
+			#SpeechSynthesizer.stop_audio()
 			return
 
 			# Determine speaking target
@@ -371,7 +376,7 @@ class YutoKun():
 		**[EVENT] Twilli is programming.**
 		> Hey Twilli... [EMOTE: shy] Remember you said something about... Letting me play games? Just wondering... no pressure! [EMOTE: wink]  Unless...? [EMOTE: thinking]
 
-		Remember! Your responses should be usually short. You are having a natural human-like conversation.
+		Remember! Your responses should be usually short. On average, 1-2 sentences. You are having a natural human-like conversation.
 		"""
 
 		self._speaking_target_prompt = f"""

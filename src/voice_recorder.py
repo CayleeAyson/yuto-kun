@@ -156,14 +156,14 @@ class VoiceActivatedRecorder:
 							# Once we start a sentence, let Yuto know
 						if self._is_talking is False:
 							self._is_talking = True
-							helpers.fire_and_forget(self._notify_started_speaking())
+							helpers.fire_and_forget(self._notify_started_speaking)
 			
 						transcript = result.alternatives[0].transcript
 
 							# If it's detected that we're done speaking
 						if result.is_final:
 							self._is_talking = False
-							helpers.fire_and_forget(self._handle_recognition_result(transcript))
+							helpers.fire_and_forget(self._handle_recognition_result, transcript)
 							if time.time() - start_time > self._stream_restart_time: # Restart stream if time elapsed
 								break
 						#else:
