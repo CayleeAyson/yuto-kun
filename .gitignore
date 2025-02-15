@@ -44,5 +44,5 @@ expressions.txt
 yuto.log
 output.txt
 
-training_data\events\programming\collected_events_programming.log
-training_data\events\programming\filtered_events_programming.log
+collected*
+filtered*
