@@ -243,7 +243,7 @@ class EventLogger:
 				)
 
 				#  Remove whitespace and random newlines
-			description = response.text.replace("\n", " ")
+			description = description.replace("\n", " ")
 			description = description.strip() 
 
 		except Exception as e:

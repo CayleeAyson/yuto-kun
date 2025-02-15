@@ -285,6 +285,10 @@ class ScreenCapture():
 					)
 				)
 			description = response.text
+			
+				# Remove whitespace and random newlines
+			description = description.replace("\n", " ")
+			description = description.strip() 
 
 		except Exception as e:
 			print(f"Error: {e}")

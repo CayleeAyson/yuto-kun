@@ -1320,11 +1320,8 @@ The player selects "Warp In Robotics Facility," and then targets a spot near his
 The user starts at a base, producing units and gathering resources. They then move the camera to a new location, presumably to establish a new base. The user selects a probe and its information appears at the bottom of the screen.
 The player is playing StarCraft II as Protoss. A probe warps in a Gateway. Cybernetics Core research completes. The player selects the Nexus and uses Chrono Boost on it, gaining some XP.
 The player is in a Starcraft 2 game, initially on an outdoor map with workers mining crystals around the Nexus and Gateway. The user is prompted to attack to destroy something, then queues up two units for production. The perspective switches to an indoor base. The player attempts to warp in units using the Gateway, but lacks sufficient energy. The user's available minerals and gas are fluctuating as well as the supply count which means the game is ongoing.
-The user is playing Starcraft.
-They are in the process of building a Gateway structure.
-They then place a rally point, and the Gateway is completed.
-The user then begins warping in a Sentry unit.
-After the Sentry is warped in, it becomes the selected unit.
+The user is playing Starcraft. They are in the process of building a Gateway structure. They then place a rally point, and the Gateway is completed.
+The user then begins warping in a Sentry unit. After the Sentry is warped in, it becomes the selected unit.
 
 The player is warping in units through the gateway, and then selects a Probe and initiates warping in a Robotics Facility at a new location. A probe moves to the new location to begin construction.
 The user is playing a game of Starcraft. The user is controlling a probe unit and trying to warp in a Forge at a specific location. As the action is taken, the user's minerals and gas resources are drained. A building is ghosted into existence near the probe. The camera moves slightly to follow the action.
@@ -1332,10 +1329,8 @@ The user starts with a Nexus and several Probes mining minerals and gas. They in
 The user starts by selecting a Probe and then a Gateway. The user creates a control group and binds the selected Gateway to it. They then select another Gateway and use Warp technology. Finally, they select both Gateways.
 The user is playing Starcraft. They are selecting various structures and viewing their warp-in options: Robotics Bay, Stargate, Templar Archives, Dark Shrine, and Fleet Beacon. They eventually end on the Dark Shrine, and its dark templar warp-in options are visible in the UI. The player's resources increase throughout.
 The player's Robotics Facility has completed construction, along with a research upgrade. The player then selects a Warp Prism to warp in, and subsequently changes their mind, instead selecting a Robotics Bay to warp in. Finally, the player deselects the Robotics Bay.
-The user is playing Starcraft.
-Initially, the user has two probes attacking a mineral node, and the camera is focused on their base with multiple structures.
-The user adds the probes to a control group and then moves the camera to a ramp leading to a higher level platform.
-The probes begin moving up the ramp.
+The user is playing Starcraft. Initially, the user has two probes attacking a mineral node, and the camera is focused on their base with multiple structures.
+The user adds the probes to a control group and then moves the camera to a ramp leading to a higher level platform. The probes begin moving up the ramp.
 By the end of the sequence, the camera focuses again on the user's base where new structures are under construction.
 The user is playing a game where they initially do not have enough pylons. They select a Probe and attempt to warp in a pylon but do not have enough resources. The user then gathers more resources and is able to warp in a pylon. A second probe appears.
 The user attempts to build a Nexus but lacks sufficient minerals. The attempt fails, the structure disappears, and the user's mineral count decreases. Subsequently, after increasing the mineral count, the user warps in the Nexus. Later the user commands a Probe to warp in an Assimilator on a Vespene Geyser. The construction of both units completes.
