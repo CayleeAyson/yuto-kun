@@ -43,12 +43,11 @@ def normalize(value, min_val, max_val):
     return max(0, min(1, (value - min_val) / (max_val - min_val + 1e-9)))
 
 ##########################################################################################
-# Get timestamps and outputs in format:
-#   Mon 31 Jan 2022, 21:53:19.000000
+# Get timestamps and outputs in ISO format, along with UTC
 ##########################################################################################
 def get_timestamp():
     time_stamp = datetime.datetime.now()
-    time_stamp_string = time_stamp.strftime('%a %d %b %Y, %H:%M:%S.%f')
+    time_stamp_string = time_stamp.isoformat() + 'Z'
     return time_stamp_string
 
 ##########################################################################################
