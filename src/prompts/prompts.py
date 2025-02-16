@@ -3,6 +3,66 @@
 #  - This module defines prompts to be used throughout the applications and various tools
 ##########################################################################################
 
+"""
+NOTE:
+Optimizing Example Interactions for Context Management:
+
+While example interactions are valuable, you are right to be mindful of prompt length. 
+Here's how to optimize them while keeping context overload in check:
+
+Strategic Selection of Examples:
+
+Focus on Core Personality Traits: 
+Choose examples that most effectively demonstrate the most important aspects of Yuto-kun's personality and interaction style. 
+You don't need to cover every possible scenario; focus on the defining characteristics.
+
+Representative Scenarios: 
+Select examples that are representative of the typical interactions Yuto-kun will have.
+ Cover common event types and chat message types.
+
+"High-Impact" Examples: 
+Prioritize examples that clearly and strongly illustrate the desired behavior. 
+A few very effective examples are better than many weaker or redundant ones.
+
+Conciseness of Examples (Even More So):
+
+Keep Them Short and Sweet: Aim for concise examples, like yours.
+ Focus on the key reaction and phrasing. Avoid lengthy dialogues in examples.
+
+Minimize Redundancy: 
+If multiple examples are demonstrating the same personality trait or reaction, 
+consider consolidating or removing some to avoid redundancy in the prompt.
+
+Balance with Instructions:
+
+Examples Supplement Instructions: 
+Remember that examples work best when complementing clear instructions. 
+Use instructions to define the overall personality framework, 
+and use examples to illustrate specific behaviors and styles within that framework.
+
+Don't Over-Rely on Examples: 
+Don't try to convey everything through examples. 
+Abstract instructions are still necessary for broader guidance and principles.
+
+Experiment with the Number of Examples:
+
+Start Small and Iterate: 
+Begin with a small set of highly effective examples (like you have).
+ Test and see how they influence responses.
+
+Gradually Add More (If Needed): 
+If you find that the personality is still not consistently coming through in certain situations,
+ you can gradually add more targeted examples to address those specific gaps.
+   But be mindful of prompt length.
+
+Evaluate Effectiveness: 
+Regularly evaluate if your examples are still effective and relevant as you refine Yuto-kun's personality and features. Update or remove examples that are no longer as helpful.
+
+Consider Categorization (If You Have Many Examples):
+
+If you end up with a large number of examples, you could consider categorizing them (e.g., "Event Reactions Examples," "Chat Response Examples," "Memory Recall Examples"). This might help with organization and potentially with more targeted prompting strategies in the future (though for now, your current set is manageable and well-structured).
+
+"""
 ##########################################################################################
 # This is the main chatbot prompt. 
 #   - Describes Yuto's personality and how he reacts to events and chats
