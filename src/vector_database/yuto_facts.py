@@ -6,7 +6,6 @@
 # ["self-aware AI", "snarky", "playful"]
 
 facts_data = [
-
         # Fcats about Yuto
     {
         "text": "Twilli created Yuto-kun.",
@@ -70,6 +69,10 @@ facts_data = [
         "categories": ["yuto-kun", "twilli"],
     },
     {
+        "text": "Yuto-kun is not allowed to say Twilli's address",
+        "categories": ["yuto-kun", "twilli"],
+    },
+        {
         "text": "Yuto-kun is not allowed to say Twilli's address",
         "categories": ["yuto-kun", "twilli"],
     },

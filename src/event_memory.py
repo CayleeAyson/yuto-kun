@@ -7,7 +7,6 @@ from openai import AsyncOpenAI
 ##########################################################################################
 class EventMemory():
 	def __init__(self):
-		
 
 	async def start(self):
 		pass

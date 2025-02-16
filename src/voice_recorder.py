@@ -42,9 +42,8 @@ class VoiceActivatedRecorder:
 	##########################################################################################
 	# Starts the audio input stream
 	##########################################################################################
+	@helpers.log_start
 	async def start(self):
-		self._logger.info("*** Starting Voice Recorder ***")
-
 			# Check for input devices
 		self._logger.info("Checking for input devices...")
 		devices = sd.query_devices()
@@ -110,8 +109,6 @@ class VoiceActivatedRecorder:
 		streaming_features = speech.StreamingRecognitionFeatures(interim_results=True)
 		self._streaming_config = cloud_speech_types.StreamingRecognitionConfig(config=self._recognition_config, 
 																		 	   streaming_features=streaming_features)
-		
-		self._logger.info("*** Started Voice Recorder ***")
 
 	##########################################################################################
 	# Main loop
@@ -189,9 +186,9 @@ class VoiceActivatedRecorder:
 	##########################################################################################
 	# Stops the audio input stream and releases resources
 	##########################################################################################
+	@helpers.log_stop
 	async def stop(self):
-		self._logger.info(f"Stopping voice recorder")
-		self._logger.info(f"Stopped voice recorder")
+		pass
 
 	##########################################################################################
 	# Audio stream. Generator function.

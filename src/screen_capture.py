@@ -31,16 +31,15 @@ class ScreenCapture():
 				 event_duration=2,    # Duration (in seconds) to capture frames before shipping to Gemini
 				 event_cooldown=1.5): # Seconds between events
 		
+		self._device_idx = device_idx
 		self._capture_fps = capture_fps             
 		self._event_cooldown = event_cooldown  
 		self._event_duration = event_duration 
 
 			# Open up resources needed
-		self._cam = dxcam.create(device_idx=device_idx)
-		self._genai = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
+		self._dxcam = None
+		self._gemini = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
 
-		self._dx_cam = None          # Library used to capture our screen
-		self._gemini_client = None   # LLM client used to describe the images
 
 			# A frame is a list of dictionary objects that contain:
 			# "image", "timestamp", "mouse_pos"
@@ -50,21 +49,15 @@ class ScreenCapture():
 		self._frame_buffer = deque(maxlen=self._event_duration * self._capture_fps)
 		self._frame_buffer_lock = asyncio.Lock()
 
-			# Last captured frame. Stored because dxcam returns None if the frame is the same as the last one.
-		self._last_captured_frame = None
-
-		self._sbert_mode = None      # Model for sentence embeddings to check for similarity
-			# The description of the current event
-		self._current_event_description = ""
-		
 		self._logger = helpers.init_logger(__name__)
 
 	##########################################################################################
 	# Starts resources
 	##########################################################################################
+	@helpers.log_start
 	async def start(self):
-		self._logger.info("*** Starting Screen Capture ***")
-		self._logger.info("*** Started Screen Capture ***")
+		if self._dxcam is None:
+			self._dxcam = dxcam.create(device_idx=self.device_idx)
 
 	##########################################################################################
 	# Run coroutines
@@ -81,10 +74,11 @@ class ScreenCapture():
 	##########################################################################################
 	# Releases resources
 	##########################################################################################
+	@helpers.log_stop
 	async def stop(self):
-		self._logger.info("*** Stopping Screen Capture ***")
-		self._cam.release()
-		self._logger.info("*** Stopped Screen Capture ***")
+		if self._dxcam:
+			self._dxcam.release()
+			self._dxcam = None
 
 	##########################################################################################
 	# Takes a screenshot of the screen and stores it in a PIL image. Returns the PIL image
@@ -93,7 +87,7 @@ class ScreenCapture():
 	##########################################################################################
 	async def _capture(self):
 		timestamp = helpers.get_timestamp()
-		screen_cap = self._cam.grab()
+		screen_cap = self._dxcam.grab()
 
 		async with self._frame_buffer_lock:
 				# If dxcam returns None, that means the last frame is exactly the same as the last one
@@ -143,7 +137,7 @@ class ScreenCapture():
 				content.append(types.Content(role="user", parts=[text_part, image_part]))
 
 			try:
-				response = await self._genai.aio.models.generate_content(
+				response = await self._gemini.aio.models.generate_content(
 					model="gemini-2.0-flash",
 					contents=content,
 					config=types.GenerateContentConfig(

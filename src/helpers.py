@@ -21,7 +21,7 @@ def fire_and_forget(coroutine, *args, **kwargs):
 ##########################################################################################
 async def run_periodically(coroutine, period_length, *args, **kwargs):
     loop = asyncio.get_running_loop()
-    next_run_time = loop.time()  # current time in the event loop
+    next_run_time = loop.time()
 
     while True:
         fire_and_forget(coroutine, *args, **kwargs)
@@ -57,7 +57,7 @@ def get_timestamp():
 #  - Meant to be used like this:
 #      self._logger = helpers.init_logger(__name__)
 ##########################################################################################
-def init_logger(module_name, subname=None, debug_level=logging.DEBUG):
+def init_logger(module_name, subname=None, debug_level="DEBUG"):
     if module_name == "__main__":
         logger = logging.getLogger(module_name)
         logger.setLevel(debug_level)
@@ -78,6 +78,28 @@ def init_logger(module_name, subname=None, debug_level=logging.DEBUG):
     return logger
 
 ##########################################################################################
+# Wrapper for starting classes
+##########################################################################################
+def log_start(func):
+    def wrapper(self, *args, **kwargs):
+        self._logger.info(f"*** Starting {self.__class__.__name__} ***")
+        result = func(*args, **kwargs)
+        self._logger.info(f"*** Started {self.__class__.__name__} ***")
+        return result
+    return wrapper
+
+##########################################################################################
+# Wrapper for stopping classes
+##########################################################################################
+def log_stop(func):
+    def wrapper(self, *args, **kwargs):
+        self._logger.info(f"*** Stopping {self.__class__.__name__} ***")
+        result = func(*args, **kwargs)
+        self._logger.info(f"*** Stopped {self.__name__} ***")
+        return result
+    return wrapper
+
+##########################################################################################
 # Extracts exceptions from exception group
 ##########################################################################################
 def extract_exceptions(excgroup):
@@ -88,6 +110,7 @@ def extract_exceptions(excgroup):
         else:
             exceptions.append(exc)
     return exceptions
+
 ##########################################################################################
 # Testing
 ##########################################################################################

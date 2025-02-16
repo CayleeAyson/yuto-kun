@@ -36,6 +36,9 @@ def configure_logging():
 # Main entry point of entire application
 ##########################################################################################
 async def main():
+	with open("yuto.log", "a") as log_file:
+		log_file.write("\n\n\n\n ************* [ STARTING APPLICATION ] *************")
+
 	configure_logging()
 	logger = logging.getLogger("main")
 

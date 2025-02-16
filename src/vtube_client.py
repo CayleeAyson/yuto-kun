@@ -17,8 +17,6 @@ import helpers
 # the name with an underscore to indicate that it's intended to be private
 ##########################################################################################
 
-
-
 ##########################################################################################
 # VTube Studio Client
 #  - Manages the websocket for VTube Studio
@@ -40,29 +38,18 @@ class VTubeClient:
             "neutral": 
         }
     """
-    
-    ##########################################################################################
-    # Closes websocket.
-    ##########################################################################################
-    async def close_web_socket(self):
-        self._logger.info("*** Stopping VTube Client ***")
-        if self._web_socket:
-            await self._web_socket.close()
-
-        self._logger.info("*** Stopped VTube Client ***")
 
     ##########################################################################################
     # Creates a websocket and connects to VTube Studio
     ##########################################################################################
+    @helpers.log_start
     async def authenticate_and_connect(self):
-        self._logger.info("*** Starting VTube Client ***")
-
+        self._logger.info("Connecting to websocket...")
         try:
             self._web_socket = await websockets.connect(self._uri)
         except Exception as e:
             self._logger.critical(f"Error while connecting to websocket: {e}")
-            exit(-1)
- 
+            raise
         self._logger.info("Connected to websocket successfully")
         
         self._logger.info("Awaiting auth token...")
@@ -80,15 +67,18 @@ class VTubeClient:
             await self._web_socket.send(json.dumps(auth_request))
         except Exception as e:
             self._logger.critical(f"Error while sending auth request to websocket: {e}")
-        
-            # Receive the response
+            raise
+
+            # Receive the auth token
         auth_response = await self._web_socket.recv()
         auth_data = json.loads(auth_response)
+        self._logger.info("Received auth token!")
 
             # Get the auth token from the response
         self._auth_token = auth_data.get("data").get("authenticationToken")
 
             # Send a connection request using the token        
+        self._logger.info(f"Sending connection request with auth token...")
         connect_request = {
             "apiName": "VTubeStudioPublicAPI",
             "apiVersion": "1.0",
@@ -103,11 +93,26 @@ class VTubeClient:
             await self._web_socket.send(json.dumps(connect_request))
         except Exception as e:
             self._logger.critical(f"Error while sending connection request: {e}")
+            raise
 
             # Receive the response
         connect_response = await self._web_socket.recv()
         self._logger.debug(json.loads(connect_response))
-        self._logger.info("*** Started VTube Client ***")
+        self._logger.info(f"Connection request accepted!")
+
+    ##########################################################################################
+    # Closes websocket.
+    ##########################################################################################
+    @helpers.log_stop
+    async def close_web_socket(self):
+        self._logger.info("Closing websocket...")
+
+        if self._web_socket:
+            await self._web_socket.close()
+            self._web_socket = None
+            self._logger.info("Websocket closed!")
+        else:
+            self._logger.info("No websocket to close!")
 
     ##########################################################################################
     # Get all expression states

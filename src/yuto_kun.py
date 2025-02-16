@@ -1,5 +1,5 @@
 import asyncio
-import random
+import helpers
 import os
 import sys
 
@@ -83,8 +83,8 @@ class YutoKun():
 	##########################################################################################
 	# Starts up all the modules
 	##########################################################################################
+	@helpers.log_start
 	async def start(self):
-		self._logger.info("******** Starting Yuto-kun ********")
 		self._create_system_prompt()
 
 		async with asyncio.TaskGroup() as tg:
@@ -100,6 +100,7 @@ class YutoKun():
 	##########################################################################################
 	# Stops all the modules
 	##########################################################################################
+	@helpers.log_stop
 	async def stop(self):
 		await self._vtube_client.close_web_socket()
 
