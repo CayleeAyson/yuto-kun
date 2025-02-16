@@ -53,24 +53,27 @@ def get_timestamp():
 ##########################################################################################
 # Initializes logger for modules running as main
 #  - Reroutes logger to stdout if the module is running as main. Otherwise,
-#    it just returns the root logger.
+#    it just returns the root logger. (With a subname if given)
 #  - Meant to be used like this:
 #      self._logger = helpers.init_logger(__name__)
 ##########################################################################################
-def init_logger(module_name):
+def init_logger(module_name, subname=None, debug_level=logging.DEBUG):
     if module_name == "__main__":
         logger = logging.getLogger(module_name)
-        logger.setLevel(logging.DEBUG)
+        logger.setLevel(debug_level)
 
         ch = logging.StreamHandler()
-        ch.setLevel(logging.DEBUG)
+        ch.setLevel(debug_level)
 
         formatter = logging.Formatter('[%(levelname)s]: %(message)s')
         ch.setFormatter(formatter)
 
         logger.addHandler(ch)
     else:
-        logger = logging.getLogger("main")
+        if subname is not None:
+            logger = logging.getLogger(f"main.{subname}")
+        else:
+            logger = logging.getLogger("main")
 
     return logger
 

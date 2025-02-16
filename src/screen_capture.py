@@ -36,7 +36,6 @@ class ScreenCapture():
 		self._event_duration = event_duration 
 
 			# Open up resources needed
-
 		self._cam = dxcam.create(device_idx=device_idx)
 		self._genai = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
 
