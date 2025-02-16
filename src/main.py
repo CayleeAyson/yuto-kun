@@ -15,7 +15,8 @@ import helpers
 ##########################################################################################
 def configure_logging():
 	logger = logging.getLogger("main")
-	logger.setLevel(logging.DEBUG)
+	logger.setLevel(logging.INFO)
+	logger.propagate = False
 
 	log_format = logging.Formatter("%(asctime)s [%(module)s] [%(levelname)-5.5s] - %(message)s")
 
@@ -27,7 +28,7 @@ def configure_logging():
 
 		# Set up logging to console
 	console_handler = logging.StreamHandler()
-	console_handler.setLevel(logging.DEBUG)
+	console_handler.setLevel(logging.INFO)
 	console_handler.setFormatter(log_format)
 	logger.addHandler(console_handler)
 
@@ -48,7 +49,7 @@ async def main():
 	try:        
 		async with asyncio.TaskGroup() as tg:
 			tg.create_task(yuto_kun.start())
-			#tg.create_task(screen_capture.start())
+			tg.create_task(screen_capture.start())
 			tg.create_task(voice_recorder.start())
 			
 	except* Exception as egroup:
@@ -61,7 +62,7 @@ async def main():
 	try:
 		async with asyncio.TaskGroup() as tg:
 			tg.create_task(yuto_kun.run())
-			#tg.create_task(screen_capture.run())
+			tg.create_task(screen_capture.run())
 			tg.create_task(voice_recorder.run())
 
 	except* Exception as egroup:

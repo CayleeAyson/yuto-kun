@@ -5,17 +5,17 @@ import base64
 import io
 import asyncio
 import pyautogui
-import time
+import prompts
 import os
 from google import genai
 from google.genai import types
 from collections import deque
-import image_analysis as ima
 import sys
-import json
 
 from yuto_kun import YutoKun
 import helpers
+import re
+
 
 ##########################################################################################
 # ScreenCapture
@@ -26,49 +26,35 @@ import helpers
 ##########################################################################################
 class ScreenCapture():
 	def __init__(self,
-				 device_idx=0,             # Device we're capturing. 0 is main monitor.
-				 capture_fps=4,            # How many frames we capture per second
-				 max_frames_per_moment=16, # Maximum frames in a moment
-				 buffer_length=60,  	   # How many frames are we storing for conte
-				 event_cooldown=12,		   # How many frames after a moment is created until we can make another one
-				 capture_period=10):       # If we haven't captured in (seconds), capture a moment       
+				 device_idx=0,        # Device we're capturing. 0 is main monitor.
+				 capture_fps=4,       # How many frames we capture per second
+				 event_duration=2,    # Duration (in seconds) to capture frames before shipping to Gemini
+				 event_cooldown=1.5): # Seconds between events
 		
+		self._capture_fps = capture_fps             
+		self._event_cooldown = event_cooldown  
+		self._event_duration = event_duration 
 
 			# Open up resources needed
+
 		self._cam = dxcam.create(device_idx=device_idx)
 		self._genai = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
 
-		self._capture_fps = capture_fps
-		self._max_frames_per_moment = max_frames_per_moment
-		self._buffer_length = buffer_length
-		self._event_cooldown = event_cooldown
-		self._capture_period = capture_period
+		self._dx_cam = None          # Library used to capture our screen
+		self._gemini_client = None   # LLM client used to describe the images
 
 			# A frame is a list of dictionary objects that contain:
 			# "image", "timestamp", "mouse_pos"
 		self._last_captured_frame = None
 
 			# Rolling buffer. Automatically deletes old frames when max_len is hit.
-		self._frame_buffer = deque(maxlen=buffer_length)
+		self._frame_buffer = deque(maxlen=self._event_duration * self._capture_fps)
 		self._frame_buffer_lock = asyncio.Lock()
 
-			# Relating to event capturing
-		self._frames_past_event = 0
-		self._num_frames_recorded = 0
-		self._is_event_active = False
-		self._event_start_frame = None
-		self._event_end_frame = None
-		self._event_lock = asyncio.Lock()
-		self._event_cooldown_frames = 0
+			# Last captured frame. Stored because dxcam returns None if the frame is the same as the last one.
+		self._last_captured_frame = None
 
-		self._last_time_captured_moment = time.time()
-
-			# A list of moment descriptions
-			# A frame is a list of dictionary objects that contain:
-			# "timestamp", "description" "summary"
-		self._moment_description_list = []
-		self._moment_description_list_lock = asyncio.Lock()
-
+		self._sbert_mode = None      # Model for sentence embeddings to check for similarity
 			# The description of the current event
 		self._current_event_description = ""
 		
@@ -85,9 +71,13 @@ class ScreenCapture():
 	# Run coroutines
 	##########################################################################################
 	async def run(self):
-		self._logger.info(f"Capturing frame every {1.0/self._capture_fps} seconds...")
 		async with asyncio.TaskGroup() as tg:
+			self._logger.info(f"Capturing frame every {1.0/self._capture_fps} seconds...")
 			tg.create_task(helpers.run_periodically(self._capture, 1.0/self._capture_fps))
+
+			await asyncio.sleep(self._event_cooldown)
+			self._logger.info(f"Capturing event every {self._event_cooldown} seconds...")
+			tg.create_task(helpers.run_periodically(self._create_event_description, self._event_cooldown))
 
 	##########################################################################################
 	# Releases resources
@@ -127,101 +117,6 @@ class ScreenCapture():
 
 			self._frame_buffer.append(frame)
 
-		await self._check_for_event()
-
-	##########################################################################################
-	# Coroutine to be called every frame capture. Checks if there's an event and then
-	# records the frames as a single event
-	##########################################################################################
-	async def _check_for_event(self):
-			# Need at least two frames to check for event
-		if len(self._frame_buffer) < 2:
-			return
-
-			# Wait until event 
-		if self._event_cooldown_frames > 0:
-			self._event_cooldown_frames -= 1
-			#print("event cooldown:", self._event_cooldown_frames)
-			return
-		
-			# Grab last two frames
-		async with self._frame_buffer_lock:
-			current_frame = self._frame_buffer[-1]
-			last_frame = self._frame_buffer[-2]
-
-			# Histogram difference
-		hist_diff = ima.color_histogram_difference(current_frame["image"], last_frame["image"])
-
-			# Normalizing between 0, 50000 because testing showed that it was about the maximum value
-		edge_change = ima.edge_feature_change(current_frame["image"], last_frame["image"])
-		edge_change = helpers.normalize(edge_change, 0, 40000)
-
-			# Calculate combined event score
-		HIST_WEIGHT = 1.0
-		EDGE_WEIGHT = 1.0
-		combined_event_score = (HIST_WEIGHT * hist_diff) + (EDGE_WEIGHT * edge_change)
-		#print("Checking for event score:", {combined_event_score})
-
-		EVENT_SCORE_START_THRESHOLD = 0.6
-		EVENT_SCORE_END_THRESHOLD = 0.1
-
-		NUM_BORDER_FRAMES = 2
-
-			# Make sure other tasks can't interfere while we're checking frames
-			# Probably unnecessary tbh
-		async with self._event_lock:
-				# If we're not already in an event
-			if self._is_event_active is False:
-				is_capture_period_up = time.time() - self._last_time_captured_moment > self._capture_period
-
-				if is_capture_period_up:
-					self._logger.debug("Capture period up... Triggering event!")
-					# If we reached the threshold or if the capture period is up, 
-					#  and the frames past event is not 0, then we aren't still capturing frames from the last event and can start one
-				if (combined_event_score >= EVENT_SCORE_START_THRESHOLD or is_capture_period_up) and self._frames_past_event == 0:
-					self._is_event_active = True
-					self._event_start_frame = last_frame
-					self._logger.info("Event Triggered!")
-					self._last_time_captured_moment = time.time()
-
-					# If the event ended and we still need to get more frames, keep going
-				elif 1 <= self._frames_past_event <= NUM_BORDER_FRAMES:
-					#print("Getting border frame... ")
-					self._frames_past_event += 1
-
-					# If we've reached the number of border frames, then we can finalize and create a moment
-				elif self._frames_past_event > NUM_BORDER_FRAMES:
-			
-						# Get indices of our moment.
-					async with self._frame_buffer_lock:
-						left_idx = self._frame_buffer.index(self._event_start_frame) - NUM_BORDER_FRAMES
-						right_idx = self._frame_buffer.index(self._event_end_frame) + NUM_BORDER_FRAMES
-
-							# Clamp to make sure we aren't out of bounds
-						left_idx = max(0, left_idx)
-						right_idx = min(self._buffer_length-1, right_idx)
-
-						subset = list(self._frame_buffer)[left_idx:right_idx]
-						self._logger.info(f"Creating moment with {len(subset)} frames!")
-						helpers.fire_and_forget(self._get_moment_description, subset, is_capture_period_up)
-
-							# Reset 
-						self._frames_past_event = 0
-						self._event_start_frame = None
-						self._event_end_frame = None
-
-						self._event_cooldown_frames = self._event_cooldown
-
-				# If we are in an event
-			elif self._is_event_active is True:
-					# If we've fallen below the threshold, or if we've hit the frame limit,
-					# End the event, and start counting until we got our next border frames
-				if combined_event_score <= EVENT_SCORE_END_THRESHOLD or self._num_frames_recorded >= self._max_frames_per_moment:
-					self._is_event_active = False
-					self._event_end_frame = current_frame
-					self._frames_past_event = 1
-					self._logger.debug("Event ended!")
-
 	##########################################################################################
 	# Grabs the last moment description
 	##########################################################################################
@@ -229,81 +124,57 @@ class ScreenCapture():
 		return self._moment_description_list[-1]
 	
 	##########################################################################################
-	# Asks GPT for a description of the current moment, given a list of frames
+	# Asks Gemini for a description of the current moment, given the current frame buffer
 	##########################################################################################
-	async def _get_moment_description(self, frames, is_periodic):
-		if frames == None or len(frames) == 0:
-			self._logger.error("Attempted to get description of empty list of frames!")
-			return
-		
-		SYSTEM_MESSAGE = f"""
-		You are a highly skilled visual analyst and event classifier. 
-		Your task is to provide a concise summary of the events depicted in computer screen capture sequences.
-
-		**Summarize the events, user actions, and information presented on the screen within the captured timespan**.
-
-		You will receive {len(frames)} consecutive timestamped screenshots.
-
-		**Instructions:**
-
-		1. Analyze the provided sequence of screenshots to understand the events, user actions, and information displayed on the screen over time.
-		2. Based on your analysis, provide a very brief and concise summary of the key events that occurred in the sequence.
-	
-		**Context:** Computer Screen & Digital Interface (gameplay, UI).
-		**Detail Level:** Focus on summarizing every event and change.
-		**Sequence:** Pay attention to the temporal progression of events across the sequence.
-
-		1. Understand that you are analyzing screenshots of a computer screen, specifically showing gameplay, software interfaces, or other digital content. Interpret the visuals within this context.
-		2. Pay attention to User Interface (UI) elements, text, icons, menus, windows, and other interactive elements visible on the screen to understand events and user actions.
-		3. When analyzing gameplay screenshots, consider game events, player actions, and game state changes.
-		4. Emphasize the transitions and changes *between* screenshots to understand the progression of actions and information.
-		5. You may include any speculations on what the user is doing or trying to do and on what is happening.
-		"""
-
-		timestamp = frames[-1]["timestamp"]
+	async def _create_event_description(self):
 			# Ship all the frames to Gemini
 		content = []
-		for idx, frame in enumerate(frames, start=1):
-			base64_image = self._convert_PIL_to_base64(frame["image"])
-			image_part = types.Part.from_bytes(data=base64_image, mime_type='image/jpeg')
+		async with self._frame_buffer_lock:
+			loop = asyncio.get_event_loop()
+			start_time = loop.time()
 
-			text_description = f'Frame {idx} occurring at timestamp {frame["timestamp"]}:'
-			text_part = types.Part.from_text(text=text_description) 
+			event_timestamp = self._frame_buffer[0]["timestamp"]
+			for idx, frame in enumerate(self._frame_buffer, start=1):
+				base64_image = self._convert_PIL_to_base64(frame["image"])
+				image_part = types.Part.from_bytes(data=base64_image, mime_type='image/jpeg')
 
-			#print("Appending frame", {idx})
-			content.append(types.Content(role="user", parts=[text_part, image_part]))
-		
-		current_time = time.time()
-		print("Getting moment description...")
-		try:
-			response = await self._genai.aio.models.generate_content(
-				model="gemini-2.0-flash-exp",
-				contents=content,
-				config=types.GenerateContentConfig(
-					system_instruction=SYSTEM_MESSAGE,
-					temperature=1.0
+				text_description = f'Frame {idx} occurring at timestamp {frame["timestamp"]}:'
+				text_part = types.Part.from_text(text=text_description) 
+
+				content.append(types.Content(role="user", parts=[text_part, image_part]))
+
+			try:
+				response = await self._genai.aio.models.generate_content(
+					model="gemini-2.0-flash",
+					contents=content,
+					config=types.GenerateContentConfig(
+						system_instruction=prompts.EVENT_DESCRIBER,
+						temperature=1.0
+						)
 					)
-				)
-			description = response.text
-			
-				# Remove whitespace and random newlines
-			description = description.replace("\n", " ")
-			description = description.strip() 
+				
+			except Exception as e:
+				print(f"Error: {e}")
+				return
+				
+		self._logger.debug(f"Time took to get moment description: {loop.time() - start_time}")
+		description = response.text
+		
+			# Remove whitespace and random newlines
+		description = description.replace("\n", " ")
+		description = description.strip() 
 
-		except Exception as e:
-			print(f"Error: {e}")
-
-		print(description)
-		self._logger.debug(f"Time took to get moment description: {time.time() - current_time}")
+			# Replace all instances of "the user" with "Twilli"
+		description = re.sub(r'(?i)the user', 'Twilli', description)
 
 		if __name__ != "__main__":
 			await YutoKun.get_instance().give_context(
 						source=__name__,
 						content=description,
 						data_type="event",
-						timestamp=timestamp,
-						metadata={"is_periodic": is_periodic}
+						timestamp=event_timestamp
 					)
+
 	##########################################################################################
 	# Asks GPT what object we're hovering over
 	##########################################################################################
@@ -351,7 +222,7 @@ class ScreenCapture():
 
 		try:
 			response = await self._genai.aio.models.generate_content(
-				model="gemini-1.5-flash-8b",
+				model="gemini-2.0-flash-exp",
 				contents=content,
 				config=types.GenerateContentConfig(system_instruction=SYSTEM_MESSAGE)
 				)
