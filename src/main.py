@@ -78,7 +78,7 @@ async def main():
 	try:
 		async with asyncio.TaskGroup() as tg:
 			tg.create_task(yuto_kun.stop())
-			#tg.create_task(screen_capture.stop())
+			tg.create_task(screen_capture.stop())
 			tg.create_task(voice_recorder.stop())
 
 	except* Exception as egroup:

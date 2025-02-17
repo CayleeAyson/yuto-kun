@@ -16,7 +16,7 @@ from typing import Tuple, Union
 import re
 
 import prompts
-from text_analysis import TextCategorizer
+from text_analysis import TextAnalysis
 from speech_synthesis import SpeechSynthesizer
 from vtube_client import VTubeClient
 import time
@@ -69,7 +69,7 @@ class YutoKun():
 		self._vtube_client = VTubeClient("ws://localhost:8001")
 
 			# Helpers
-		self._text_categorizer = TextCategorizer()
+		self._text_analysis = TextAnalysis()
 		self._sbert_model = SentenceTransformer('all-mpnet-base-v2') 
 
 		self._logger = helpers.init_logger(__name__)

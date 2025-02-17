@@ -83,7 +83,7 @@ def init_logger(module_name, subname=None, debug_level="DEBUG"):
 def log_start(func):
     def wrapper(self, *args, **kwargs):
         self._logger.info(f"*** Starting {self.__class__.__name__} ***")
-        result = func(*args, **kwargs)
+        result = func(self, *args, **kwargs)
         self._logger.info(f"*** Started {self.__class__.__name__} ***")
         return result
     return wrapper
@@ -94,8 +94,8 @@ def log_start(func):
 def log_stop(func):
     def wrapper(self, *args, **kwargs):
         self._logger.info(f"*** Stopping {self.__class__.__name__} ***")
-        result = func(*args, **kwargs)
-        self._logger.info(f"*** Stopped {self.__name__} ***")
+        result = func(self, *args, **kwargs)
+        self._logger.info(f"*** Stopped {self.__class__.__name__} ***")
         return result
     return wrapper
 
@@ -112,6 +112,16 @@ def extract_exceptions(excgroup):
     return exceptions
 
 ##########################################################################################
+# Handles keyboard interrupts with asyncio loops
+##########################################################################################
+def keyboard_interrupt_handler(loop, context):
+    exception = context.get("exception")
+    if isinstance(exception, KeyboardInterrupt):
+        return
+    else:
+        loop.default_exception_handler(context)
+
+##########################################################################################
 # Testing
 ##########################################################################################
 async def _print_something():
@@ -125,6 +135,7 @@ async def _get_timestamp():
 async def main():
     print_task = asyncio.create_task(run_periodically(_print_something, 4))
     timestamp_task = asyncio.create_task(run_periodically(_get_timestamp, 0.5))
+
         # Keep main alive for a while so we can see it work
     await asyncio.sleep(20)
 

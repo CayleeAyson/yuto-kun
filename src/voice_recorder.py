@@ -33,7 +33,7 @@ class VoiceActivatedRecorder:
 		self._audio_format = audio_format				# Audio format
 		self._stream_restart_time = stream_restart_time # Restart stream after this many seconds
 
-		self._googleclient = None
+		self._gemini = None
 		
 		self._is_talking = False
 
@@ -69,7 +69,7 @@ class VoiceActivatedRecorder:
 
 			# Connect to Google Cloud Speech-to-Text
 		self._logger.info("Connecting to Google Cloud Speech-to-Text")
-		self._googleclient = speech.SpeechAsyncClient()
+		self._gemini = speech.SpeechAsyncClient()
 
 			# Phrase set containing "Yuto-kun", to help Google recognize him
 		adaptation_phrase_set = speech.SpeechAdaptation.AdaptationPhraseSet(phrase_set="projects/98342460527/locations/global/phraseSets/yuto-kun")
@@ -135,12 +135,14 @@ class VoiceActivatedRecorder:
 			request_stream = request_generator(self._audio_stream_generator())
 
 			self._logger.info(f"Starting Audio Stream {stream_id} to Google Speech-to-Text")
-			response_stream = await self._googleclient.streaming_recognize(requests=request_stream)
+			
+			response_stream = await self._gemini.streaming_recognize(requests=request_stream)
 
 				# Set a timer on the stream, because google audio streaming cuts you off
 				# after 5 seconds
-			start_time = time.time()
-			while time.time() - start_time <= self._stream_restart_time:	
+			loop = asyncio.get_running_loop()
+			start_time = loop.time()
+			while loop.time() - start_time <= self._stream_restart_time:	
 				try:
 					async for response in response_stream:
 							# Skip blank responses 
@@ -257,7 +259,6 @@ class VoiceActivatedRecorder:
 # Main test driver
 ##########################################################################################
 async def main():
-	YutoKun()
 	recorder = VoiceActivatedRecorder()
 
 	try:
