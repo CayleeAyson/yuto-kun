@@ -114,20 +114,32 @@ class TextAnalysis:
 		print(f"Length of context_history: {len(full_context_history)}")
 
 		for cluster, cluster_as_string in zip(clusters, clusters_as_strings):
-			for left_idx, right_idx in cluster: # For each range in the cluster
-				if left_idx < len(full_context_history): # Skip words not in sentence
+			proper_noun = None
+
+			for word in cluster_as_string: # Find proper noun in the cluster
+				if word in proper_nouns:
+					proper_noun = word
+					break
+
+			if proper_noun is None: # Skip cluster if no proper noun
+				continue
+
+			for left_idx, right_idx in cluster: # For each range (word) in the cluster
+				if left_idx < len(full_context_history): # Skip words not in the sentence we are trying to coref
+					continue
+	
+					# Skip word if it's not a pronoun
+				word_cspan = doc.char_span(left_idx, right_idx)
+				token = word_cspan[0]
+				if token.pos_ != "PRON":
 					continue
 
-				
-					# If a proper noun is in the cluster
-				for noun in proper_nouns: 
-					if noun in cluster_as_string:
-
-						# Replace every pronoun in the cluster with the proper noun
-						print("Found proper noun in cluster")
-						
-
-			
+					# Replace word with the proper noun
+				print(f"Replacing '{token.text}' with '{proper_noun}'")
+				prefix_length = len("\n".join(context_history)) + 1
+				relative_start = left_idx - prefix_length
+				relative_end = right_idx - prefix_length
+				sentence = sentence[:relative_start] + proper_noun + sentence[relative_end:]
 
 	##########################################################################################
 	# Identifies the subject of a sentence
