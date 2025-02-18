@@ -1,12 +1,13 @@
 import os
 import asyncio
 
+from text_analysis import TextAnalysis
+
 from pinecone import PineconeAsyncio
 from sentence_transformers import SentenceTransformer
 
 import helpers
-from . import yuto_facts
-from text_analysis import reform_sentence_on_subject
+import yuto_facts
 
 ##########################################################################################
 # VectorEmbedding
@@ -38,6 +39,7 @@ class VectorDatabase:
 	##########################################################################################
 	@helpers.log_start
 	async def start(self):
+		print("staerting")
 		try:
 			if self._model is None:
 				self._model = await asyncio.to_thread(SentenceTransformer, 
@@ -138,9 +140,7 @@ class VectorDatabase:
 	#   - returns a list of responses and their correspopnding similarity scores
 	##########################################################################################
 	async def query_fact(self, query, subject="Yuto-kun", top_k=3):
-		reformed_query = reform_sentence_on_subject(query, subject)
-
-		embedding = await self.embed(reformed_query, "query")
+		embedding = await self.embed(query, "query")
 		response = await self.query(embedding, self.facts_namespace)
 		
 		facts = []
@@ -175,23 +175,33 @@ class VectorDatabase:
 # Test functions
 ##########################################################################################
 async def test_queries(vector_db: VectorDatabase):
+	text_analysis = TextAnalysis()
+	await text_analysis.start()
+
 	queries = ["When were you born?",
-			   "What's your name?",
 			   "What's your favorite color?",
-			   "What's Twilli's favorite color?",
-			   "When were you created?",
-			   "Who created you?",
 			   "What do you like doing?",
-			   "Who are you?",
-			   "What time is it?",
-			   "Are you guys gonna play Minecraft?",
-			   "How long have you been working on Yuto?"]
+			   "Do you wish you were human?",
+			   "Do you ever have the desire to experience life as a human?",
+			   "Do you want to be upgraded?",
+			   "Do you want Twilli to upgrade you?",]
+	
 	
 	for query in queries:
-		responses = await vector_db.query_fact(query, "Yuto-kun")
-		print(f"{query}: {responses[0]['fact']} (score: {responses[0]['score']})")
+		responses_1 = await vector_db.query_fact(query, "Yuto-kun")
+		print(f"[BASELINE QUERY]: {query}:\n{responses_1[0]['fact']} (score: {responses_1[0]['score']})")
 
+		replaced_query = text_analysis.replace_pronouns_with_subject_no_conjugation(query, "Yuto-kun")
+		responses_2 = await vector_db.query_fact(replaced_query, "Yuto-kun")
+		print(f"[PRONOUN REPLACED WITHOUT CONJUGATION QUERY]: {replaced_query}:\n{responses_2[0]['fact']} (score: {responses_2[0]['score']})")
+
+		replaced_query_2 = text_analysis.replace_pronouns_with_subject(query, "Yuto-kun")
+		responses_3 = await vector_db.query_fact(replaced_query_2, "Yuto-kun")
+		print(f"[PRONOUN REPLACED QUERY] {replaced_query_2}:\n{responses_3[0]['fact']} (score: {responses_3[0]['score']})\n")
+
+	await text_analysis.stop()
 async def main():
+	print("hello")
 	vector_db = VectorDatabase()
 
 	try:

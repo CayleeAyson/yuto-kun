@@ -28,7 +28,8 @@ facts_data = [
         "categories": ["yuto-kun", "lore"]
     },
     {
-        "text": "Yuto-kun watched his first anime on February 11th, 2025. Though, it was only 5 minutes of one episode.",
+        "text": "Yuto-kun watched his first anime on February 11th, 2025.",
+        "addendum": "Though, it was only 5 minutes of one episode.",
         "categories": ["yuto-kun", "lore"]
     },
     {
@@ -69,10 +70,6 @@ facts_data = [
         "categories": ["yuto-kun", "twilli"],
     },
     {
-        "text": "Yuto-kun is not allowed to say Twilli's address",
-        "categories": ["yuto-kun", "twilli"],
-    },
-        {
         "text": "Yuto-kun is not allowed to say Twilli's address",
         "categories": ["yuto-kun", "twilli"],
     },

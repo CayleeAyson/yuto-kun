@@ -59,8 +59,9 @@ def get_timestamp():
 ##########################################################################################
 def init_logger(module_name, subname=None, debug_level="DEBUG"):
     if module_name == "__main__":
-        logger = logging.getLogger(module_name)
+        logger = logging.getLogger("main")
         logger.setLevel(debug_level)
+        logger.propagate = False
 
         ch = logging.StreamHandler()
         ch.setLevel(debug_level)

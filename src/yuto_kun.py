@@ -89,7 +89,7 @@ class YutoKun():
 
 		async with asyncio.TaskGroup() as tg:
 			tg.create_task(self._vtube_client.authenticate_and_connect())
-			#tg.create_task(self._text_categorizer.start())
+			tg.create_task(self._text_categorizer.start())
 
 	##########################################################################################
 	# Main loop
@@ -102,7 +102,9 @@ class YutoKun():
 	##########################################################################################
 	@helpers.log_stop
 	async def stop(self):
-		await self._vtube_client.close_web_socket()
+		async with asyncio.TaskGroup() as tg:
+			tg.create_task(self._vtube_client.authenticate_and_connect())
+			tg.create_task(self._text_categorizer.stop())
 
 	##########################################################################################
 	# Gives Yuto context information.
