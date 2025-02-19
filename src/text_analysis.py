@@ -1,29 +1,43 @@
-import os
 import spacy
 import asyncio
 import helpers
 import re
 
-from spacy.tokens import Doc
-from fastcoref import LingMessCoref
+from fastcoref import spacy_component
+from sentence_transformers import SentenceTransformer
 import spacy
 import logging
+
+from torch import Tensor
 
 ##########################################################################################
 # Analyizes and modifies text
 ##########################################################################################
 class TextAnalysis:
-	def __init__(self):
+	_instance = None
+
+	def __new__(cls, *args, **kwargs):
+		if cls._instance is None:
+			cls._instance = super().__new__(cls)
+		return cls._instance
+
+	def __init__(self,
+				 embedding_model_name='Snowflake/snowflake-arctic-embed-l-v2.0'):
+
+		self._started = False
+
 		self._nlp = None
-		self._nlp_ner = None
+		self._nlp_coref = None
+
+		self._embedding_model = None
+		self._embedding_model_name = embedding_model_name
 
 		self._enterstate_model = None
 		self._response_worth_model = None
 		self._command_model = None
 
-		self._fcoref = None
 		self._logger = helpers.init_logger(__name__, self.__class__.__name__)
-		
+
 			# Disable debug and info logging from libraries
 		logging.getLogger("spacy").setLevel(logging.WARNING)
 		logging.getLogger("fastcoref").setLevel(logging.WARNING)
@@ -32,47 +46,41 @@ class TextAnalysis:
 	# Initializes
 	##########################################################################################
 	@helpers.log_start
-	async def start(self, load_spacy=True, load_coref=True, load_textcat=False):
+	async def start(self, load_spacy=True,
+						  load_embedding=True,
+						  load_coref=True):
+		if self._started is True:
+			self._logger.warning("TextAnalysis already started.")
+			return
+		
+		self._started = True
+
 		if load_spacy is True:
-			if self._nlp is None:
-				self._nlp = await asyncio.to_thread(spacy.load, "en_core_web_sm")
-				self._nlp_ner = await asyncio.to_thread(
-					spacy.load, 
-					"en_core_web_lg",
-					exclude=["tok2vec", "parser", "attribute_ruler", "lemmatizer"]
-				)
-				self._logger.info("Loaded 'en_core_web_sm' model.")
-			else:
-				self._logger.info("Already loaded 'en_core_web_sm' model.")
+			self._nlp = await asyncio.to_thread(spacy.load, "en_core_web_sm")
+			self._logger.info("Loaded 'en_core_web_sm' model.")
+
+		if load_embedding is True:
+			try:
+				self._embedding_model = await asyncio.to_thread(SentenceTransformer,
+																self._embedding_model_name,
+																prompts={"query": "query: ", "document": "passage: "},
+																default_prompt_name="document")
+
+				self._logger.info(f"Loaded vector embedding model: {self._embedding_model_name}")
+			except Exception as e:
+				self._logger.error(f"Error loading vector embedding model: {e}")
+				raise
 
 		if load_coref is True:
-			if self._fcoref is None:
-				
-				self._fcoref = await asyncio.to_thread(LingMessCoref, enable_progress_bar=False)
-				self._logger.info("Loaded fcoref Model.")
-			else:
-				self._logger.info("Already loaded fcoref Model.")
-
-		if load_textcat is True:
-			self._logger.info("Loading TextCatagorizer Models")
-			ENTERSTATE_MODEL_FILEPATH = "./models/textcat_enterstate/"
-			RESPONSE_WORTH_MODEL_FILEPATH = "./models/textcat_response_worth/"
-			COMMAND_MODEL_FILEPATH = "./models/textcat_command/"
-
-			try:
-				async with asyncio.TaskGroup() as tg:
-					load_enterstate_task = tg.create_task(asyncio.to_thread(spacy.load, ENTERSTATE_MODEL_FILEPATH))
-					load_response_task = tg.create_task(asyncio.to_thread(spacy.load, RESPONSE_WORTH_MODEL_FILEPATH))
-					load_command_task = tg.create_task(asyncio.to_thread(spacy.load, COMMAND_MODEL_FILEPATH))
-
-			except ExceptionGroup as e:
-				self._logger.error(f"Error loading textcat models: {e}")
-
-			self._enterstate_model = load_enterstate_task.result()
-			self._response_worth_model = load_response_task.result()
-			self._command_model = load_command_task.result()
-
-			self._logger.info("Loaded TextCatagorizer Models")
+			self._nlp_coref = await asyncio.to_thread(spacy.load,
+														name="en_core_web_sm",
+														disable=["parser", "ner", "lemmatizer", "textcat"])
+			self._nlp_coref.add_pipe(
+				"fastcoref",
+				config={'model_architecture': 'LingMessCoref',
+						'model_path': 'biu-nlp/lingmess-coref',
+						'device': 'cuda',
+						'enable_progress_bar': False})
 
 	##########################################################################################
 	# Uninitializes
@@ -80,103 +88,70 @@ class TextAnalysis:
 	@helpers.log_stop
 	async def stop(self):
 		self._nlp = None
+		self._embedding_model = None
+		self._nlp_coref = None
 
-		self._enterstate_model = None
-		self._response_worth_model = None
-		self._command_model = None
+		self._started = False
 
-	def _preprocess_chat_for_coref_xml(self, text):
-		def replace_prefix(match):
-			speaker = match.group(1)  # Extract speaker name
-			message_content = match.group(2).strip() # Extract message content
-			return f"<speaker name=\"{speaker}\">{message_content}</speaker>"
+	##########################################################################################
+	# Embed text to a vector
+	##########################################################################################
+	async def embed(self, text:str, prompt_name="document") -> Tensor:
+		if self._started is False:
+			self._logger.error("TextAnalysis not started!")
+			return
 
-		# Regex to find lines starting with "SpeakerName:"
-		processed_text = re.sub(r"^([^:]+):(.*)$", replace_prefix, text, flags=re.MULTILINE)
-		return processed_text
+		response = await asyncio.to_thread(self._embedding_model.encode,
+							   		 	   sentences=text,
+									 	   prompt_name=prompt_name,
+										   show_progress_bar=False)
 
-	def resolve_corefs(self, context_history, sentence):
-		full_context_history = "\n".join(context_history)
-		full_context = "\n".join(context_history + [sentence])
-
-		doc = self._nlp_ner(full_context)
-		prediction = self._fcoref.predict(full_context)
-
-		proper_nouns = [ent.text for ent in doc.ents]
-		clusters = prediction.get_clusters(as_strings=False)
-		clusters_as_strings = prediction.get_clusters()
-
-		print(full_context)
-		print(f"Proper Nouns: {proper_nouns}")
-		print(f"Clusters: {clusters}")
-		print(f"Clusters as Strings: {clusters_as_strings}")
-
-		print(f"Length of context_history: {len(full_context_history)}")
-
-		for cluster, cluster_as_string in zip(clusters, clusters_as_strings):
-			proper_noun = None
-
-			for word in cluster_as_string: # Find proper noun in the cluster
-				if word in proper_nouns:
-					proper_noun = word
-					break
-
-			if proper_noun is None: # Skip cluster if no proper noun
-				continue
-
-			for left_idx, right_idx in cluster: # For each range (word) in the cluster
-				if left_idx < len(full_context_history): # Skip words not in the sentence we are trying to coref
-					continue
+		self._logger.debug(f"Embedded text: {text}")
+		return response
 	
-					# Skip word if it's not a pronoun
-				word_cspan = doc.char_span(left_idx, right_idx)
-				token = word_cspan[0]
-				if token.pos_ != "PRON":
-					continue
+	##########################################################################################
+	# Replaces pronouns with their respective nouns
+	##########################################################################################
+	async def resolve_corefs(self, context:list[str], sentence) -> str:
+		if self._started is False:
+			self._logger.error("TextAnalysis not started!")
+			return
+		
+		if ':' in sentence:
+			speaker = sentence.split(":", 1)[0]
+			
+			pattern = re.compile(r"\b(I|I'm|me)\b", re.IGNORECASE)
+			sentence = pattern.sub(speaker, sentence)
 
-					# Replace word with the proper noun
-				print(f"Replacing '{token.text}' with '{proper_noun}'")
-				prefix_length = len("\n".join(context_history)) + 1
-				relative_start = left_idx - prefix_length
-				relative_end = right_idx - prefix_length
-				sentence = sentence[:relative_start] + proper_noun + sentence[relative_end:]
+			# Start off with these sentences to help the context
+		full_text = "\n".join(context + [sentence])
+
+			# Resolve corefs of combined texts
+		doc = await asyncio.to_thread(self._nlp_coref,
+			full_text,
+			component_cfg={"fastcoref": {'resolve_text': True}}
+		)
+
+		print(full_text)
+
+		resolved_text = doc._.resolved_text.strip().split("\n")[-1] # Get last sentence
+		resolved_text = await self.conjugate_verbs(resolved_text)   # Conjugate verbs
+		
+			# Finds if there are any yuto's without -kun and adds it.
+			# This increases similarity scores.
+		resolved_text = re.sub(r'\b(yuto)(?!-kun)\b', 
+						lambda m: m.group(1) + "-kun", resolved_text, flags=re.IGNORECASE).strip()
+		
+			# Capitilizes sentence and Yuto-kun
+		resolved_text = resolved_text[0].upper() + resolved_text[1:]
+		resolved_text = re.sub(r'\byuto-kun\b', 'Yuto-kun', resolved_text, flags=re.IGNORECASE)
+		return resolved_text
 
 	##########################################################################################
-	# Identifies the subject of a sentence
+	# Replaces pronouns with their respective nouns
 	##########################################################################################
-	def identify_subject(self, context_history, sentence, detailed_debug=False):
-		subject = None
-
-			# Find pronouns in sentence
-		doc = self._nlp(sentence)
-		pronouns = [token.text for token in doc if token.pos_ == "PRON"]
-
-		full_context = "\n".join(context_history + [sentence])
-		prediction = self._coref_model.predict(full_context)
-
-		clusters = prediction.get_clusters()
-
-		for pronoun in pronouns:
-			for cluster in clusters:
-				if pronoun in cluster:
-					subject = cluster[0]
-
-		if detailed_debug is True:
-			self._logger.debug(f"Pronouns in sentence: {pronouns}")
-			self._logger.debug(f"Clusters: {clusters}")
-
-		return subject
-
-	##########################################################################################
-	# Replaces the pronouns in the sentence with the subjet
-	# Notes on POS tagging and dependency parse trees:
-	#   - Some sentences can be ambiguous and have different parse trees, but NLP models
-	#     pick the most probable one. 
-	# 		(Example: "I saw the man with the telescope" - who has the telescope, me or the man?)
-	# https://en.wikipedia.org/wiki/Parse_tree#:~:text=for%20this%20relationship.-,Dependency%2Dbased%20parse%20trees,-%5Bedit%5D
-	##########################################################################################
-	def replace_pronouns_with_subject(self, sentence, subject_name, detailed_debug=False):
-		doc = self._nlp(sentence)
+	async def conjugate_verbs(self, sentence:str, detailed_debug=False):
+		doc = await asyncio.to_thread(self._nlp, sentence)
 
 		reformed_text_tokens = []
 		dependencies = []
@@ -189,26 +164,9 @@ class TextAnalysis:
 			self._logger.debug(f"Tokens: {reformed_text_tokens}")
 			self._logger.debug(f"Dependencies: {dependencies}")
 
-		for i, token in enumerate(doc):
-			pronoun = token.text
-
-				# Check for direct object or object of preposition
-			if token.lower_ in ["it", "i"]:
-				if token.dep_ == "obj" or token.dep_ == "pobj": 
-					continue 
-				
-				# Replace pronoun with subject
-			if token.lower_ in ["your", "her", "his", "its", "yours", "you", "she", "he", "it"]:
-		
-				if token.lower_ in ["your", "her", "his", "its", "yours"]:
-					reformed_text_tokens[i] = f"{subject_name}'s"
-				elif token.lower_ in ["you", "she", "he", "it"]:
-					reformed_text_tokens[i] = subject_name
-				elif token.lower_ == "'s":
-					reformed_text_tokens[i] = "is"
-
-					# Verb conjugation	
-				verb_token_to_conjugate = self._find_auxiliary_verb_recursive(token.head)
+		for token in doc:
+			if token.pos_ in ("NOUN", "PROPN") or token.text.lower() == "yuto": # If we've found a noun
+				verb_token_to_conjugate = self._find_auxiliary_verb_recursive(token.head) # Find a verb to conjugate
 
 					# Auxiliary verb found
 				if verb_token_to_conjugate is not None: 
@@ -222,9 +180,11 @@ class TextAnalysis:
 						# 	Example:  "You run fast." -> "Yuto-kun runs fast
 					if verb_text.lower() in ["are", "'re"]:
 						reformed_text_tokens[verb_index] = "is"
+					elif verb_text.lower() in ["am", "'m"]:
+						reformed_text_tokens[verb_index] = "is"
 					elif verb_text.lower() == "were":
 						reformed_text_tokens[verb_index] = "was"
-					elif verb_text.lower() == "am":
+
 						reformed_text_tokens[verb_index] = "is"
 					elif verb_text.lower() == "have":
 						reformed_text_tokens[verb_index] = "has"
@@ -232,24 +192,22 @@ class TextAnalysis:
 						reformed_text_tokens[verb_index] = "does"
 
 					if detailed_debug is True:
-						self._logger.debug(f"Pronoun='{pronoun}', Auxiliary Verb='{verb_token_to_conjugate.text}'") 
+						self._logger.debug(f"Auxiliary Verb='{verb_token_to_conjugate.text}'") 
 						self._logger.debug(f"Conjugated verb='{reformed_text_tokens[verb_index]}'") 
 
 		reformed_sentence = " ".join(reformed_text_tokens)
+		
+			# Manually fixes spacing issues from 
 		reformed_sentence = re.sub(r"\s+(n't|'s|'re|!|,|\.|\?)", r"\1", reformed_sentence)
-		reformed_sentence = reformed_sentence.capitalize()
-		pattern = re.compile(rf'\b{re.escape(subject_name)}\b', re.IGNORECASE)
-		reformed_sentence = pattern.sub(subject_name.capitalize(), reformed_sentence)
-
+		reformed_sentence = re.sub(r'\s*-\s*', '-', reformed_sentence)
+		
+			# Capitlizes sentence.
+		reformed_sentence = reformed_sentence[0].upper() + reformed_sentence[1:]
 		return reformed_sentence
-	
+
+	# DFS to find auxiliary verbs
 	##########################################################################################
-	# Runs the TextClassifer on a piece of text using an input trained model
-	#  - model_name: name of the model (enterstate, response_worth, command)
-	#  - text: the text to classify
-	#  returns label, confidence level
-	##########################################################################################
-	def _find_auxiliary_verb_recursive(self, token):
+	def _find_auxiliary_verb_recursive(self, token:spacy.tokens.Token):
 		if token.pos_ == "AUX":
 			return token
 
@@ -261,172 +219,84 @@ class TextAnalysis:
 		return None # No auxiliary verb found in this branch
 	
 	##########################################################################################
-	# Runs the TextClassifer on a piece of text using an input trained model
-	#  - model_name: name of the model (enterstate, response_worth, command)
-	#  - text: the text to classify
-	#  returns label, confidence level
+	# DFS to find auxiliary verbs
 	##########################################################################################
-	async def textcat(self, model_name: str, text: str):
-		if model_name == "enterstate":
-			self._logger.debug("Running enterstate text categorizer...")
-			model = self._enterstate_model
-			
-		elif model_name == "response_worth":
-			model = self._response_worth_model
-			self._logger.debug("Running response_worth text categorizer...")
 
-		elif model_name == "command":
-			model = self._command_model
-			self._logger.debug("Running command text categorizer...")
-			
-		else:
-			self._logger.error(f"Invalid Model: {model_name}")
-			return None
-
-		text = text.strip()
-		doc = model(text)
-
-		# Return None intent and 0.0 confidence if no textcat component
-		if "textcat" not in model.pipe_names:
-			self._logger.error(f"textcat component not found in model: {model_name}. Pipeline components: {model.pipe_names}")
-			return None, 0.0
-
-		# Return None intent and 0.0 confidence if no categories are found
-		categories = doc.cats 
-		if not categories:
-			self._logger.error(f"No categories found in model: {model_name}")
-			return None, 0.0
-
-		# Get the intent with the highest probability, and its confidence level
-		category = max(categories, key=categories.get) 
-		confidence = categories[category]
-
-		return category, confidence
-	
 ##########################################################################################
 # Test functions
 ##########################################################################################
-def test_resolve_coref(text_analysis: TextAnalysis):
-	test_context1 = ["Chat-bot: I am so happy to see you using my coref package."]
-	test_sentence1 = "Chat-bot: It is very fast!"
+async def test_resolve_coref(text_analysis: TextAnalysis):
+	test_texts = [(["Chat-bot: I am so happy to see you using my coref package."],
 
-	test_context2 = ["Twilli: Hey, how's it going?",
-				  	 "Yuto-kun: Hi Twilli! It's going great!",
-					 "Twilli: Glad to hear it! I'm doing pretty good too!",
-					 "Yuto-kun: That's good to hear."]
-	
-	test_sentence2 = "Twilli: What game do you feel like playing today?"
+			   		"Chat-bot: It is very fast!"
+					),
 
-	test_context3 = ["Twilli: Wow, Minecraft is really hard!",
-				  	 "Yuto-kun: Yeah, it's really tough, but you're doing a good job!",
-					 "Twilli: Thank you!",
-					 "Yuto-kun: You're welcome!"]
-	
-	test_sentence3 = "Twilli: You're doing a good job encouraging me!"
+				  (["Twilli: Hey, how's it going?",
+				  	"Yuto-kun: Hi Twilli! It's going great!",
+					"Twilli: Glad to hear it! I'm doing pretty good too!",
+					"Yuto-kun: That's good to hear."],
 
-	text_analysis.resolve_corefs(test_context2, test_sentence2)
+					"Twilli: What game do you feel like playing today?"
+					),
 
-def test_identify_subject(text_analysis: TextAnalysis):
-	test_context1 = ["Chat-bot: I am so happy to see you using my coref package."]
-	test_sentence1 = "Chat-bot: It is very fast!"
+				  (["Twilli: Wow, Minecraft is really hard!",
+				  	"Yuto-kun: Yeah, it's really tough, but you're doing a good job!",
+					"Twilli: Thank you!",
+					"Yuto-kun: You're welcome!"],
 
-	test_context2 = ["Twilli: Hey, how's it going?",
-				  	 "Yuto-kun: Hi Twilli! It's going great!",
-					 "Twilli: Glad to hear it! I'm doing pretty good too!",
-					 "Yuto-kun: That's good to hear."]
-	
-	test_sentence2 = "Twilli: What game do you feel like playing today?"
+				  	"Twilli: Now help me beat this boss!"
+					),
 
-	test_context3 = ["Twilli: Wow, Minecraft is really hard!",
-				  	 "Yuto-kun: Yeah, it's really tough, but you're doing a good job!",
-					 "Twilli: Thank you!",
-					 "Yuto-kun: You're welcome!"]
-	
-	test_sentence3 = "Twilli: You're doing a good job encouraging me!"
-	
-	test_contexts = [test_context1, test_context2, test_context3]
-	test_sentences = [test_sentence1, test_sentence2, test_sentence3]
+				  (["Twilli: Where are you going?",
+				  	"Twilli: Come back here!",
+					"Twilli: Yuto, what are you up to?",
+					"Yuto-kun: I'm just having fun."],
 
-	for i in range(len(test_contexts)):
-		result = text_analysis.identify_subject(test_contexts[i], test_sentences[i], True)
-		print(f"Subject of '{test_sentences[i]}': {result}")
+				  	"Twilli: You're always just having fun."
+					),
 
+				  (["Twilli: Yuto, how about you try harder?",
+				  	"Yuto-kun: I don't wanna!",
+					"Twilli: Oh my god this boss is so hard"],
 
-def test_pronoun_replacement(text_analysis: TextAnalysis):
-	sentences = [
-		# Basic questions (already tested, but good to keep)
-		"What's your favorite game?",
-		"What is your favorite color?",
-		"How old are you?",
-		"Where do you live?",
-		"What do you like to do for fun?",
+				  	"Twilli: Don't you dare!" # Should not resolve to Yuto-kun
+					),
+				  ]
 
-		# Questions with auxiliary verbs (focus area)
-		"Are you streaming later?",
-		"Were you playing Valorant yesterday?",
-		"What are you planning to do today?",
-		"Do you enjoy playing Minecraft?",
-		"Have you played this game before?",
-		"Aren't you streaming now?",
-		"Don't you like horror games?",
-		"Haven't you heard of it?", # Negative contraction 'have'
-		"Weren't you supposed to stream?", # Negative contraction 'be' past
-		"Am I bothering you?", # 'be' verb with 'I' - should NOT conjugate to 'is'
-		"Do I know you?", # 'do' verb with 'I' - should NOT conjugate to 'does'
+	for test_context, test_sentence in test_texts:
+		loop = asyncio.get_event_loop()
+		start_time = loop.time()
 
-		# Statements (to test pronoun replacement in statements too)
-		"You are amazing!",
-		"Your stream is so fun.",
-		"It's a great game.",
-		"She is a cool VTuber.",
-		"He is very talented.",
+		result = await text_analysis.resolve_corefs(test_context, test_sentence)
+		#result = await text_analysis.conjugate_verbs(result)
 
-		# More complex sentences with auxiliary verbs
-		"You aren't very informed about the game.", # Complex negative 'be'
-		"You have been playing for hours.", # 'have been' - compound auxiliary
-		"You do know how to play, right?", # Emphatic 'do'
-		"You are going to love it.", # 'are going to' - future form
-		"You were being very kind.", # 'were being' - past continuous passive
+		print(f"'{test_sentence}' turned into '{result}'")
+		print(f"Time took: {loop.time() - start_time}")
 
-		# Edge cases and variations
-		"Is that yours?", # Possessive pronoun 'yours' - should NOT replace
-		"That is your cat, isn't it?", # Tag question - pronoun 'it'
-		"Not you again!", # Sentence fragment
-		"You, of all people, should know.", # Interjection/phrase before pronoun
-		"Tell me, are you excited?", # Imperative + question
-		"So, you think you're good?", # Disjunctive adverb + question
-		"And you know what?", # Conjunction + question
+##########################################################################################
+async def test_conjugate_verbs(text_analysis: TextAnalysis):
+	test_texts = ["What game do Yuto-kun feel like playing?",
+			      "Yeah, it's really tough, but Twilli're doing a good job!",
+				  "Yuto-kun, why don't Yuto-kun try harder?",
+				  "Why haven't Yuto-kun attacked Twilli yet?",
+				  "Twilli'm going to delete Yuto-kun code."
+				  ]
 
-		# Questions with different pronouns (she, he, it, her, his, its) - if relevant for your chatbot persona
-		"Does she like this game?", # 'she' - pronoun replacement to subject name
-		"Has he played before?", # 'he'
-		"Is it fun to watch?", # 'it'
-		"Is that her character?", # 'her' - possessive
-		"What is his opinion?", # 'his' - possessive
-		"What are its features?", # 'its' - possessive
+	for test_context, test_sentence in test_texts:
+		loop = asyncio.get_event_loop()
+		start_time = loop.time()
 
-		# Sentences without pronouns (to ensure no errors)
-		"Minecraft is a fun game.",
-		"What games do you usually play?", # Should still handle 'do' conjugation even if 'you' is not replaced in this context
-		"Tell me more about your streams.", # Possessive 'your' in a different context
+		result = await text_analysis.resolve_corefs(test_context, test_sentence)
+		result = text_analysis.conjugate_verbs(result)
 
-		# Sentences with contractions and punctuation variations
-		"What're your thoughts?", # Contraction "What're"
-		"You're awesome!", # Contraction "You're"
-		"Is it really that good??", # Double question marks
-		"You're the best...", # Ellipsis
-	]
-	
-	for sentence in sentences:
-		result = text_analysis.replace_pronouns_with_subject(sentence, "Yuto-kun", detailed_debug=True)
-		print(f"Replaced '{sentence}' with '{result}'")
+		print(f"'{test_sentence}' turned into '{result}'")
+		print(f"Time took: {loop.time() - start_time}")
 
+##########################################################################################
 async def main():
 	text_analysis = TextAnalysis()
-	await text_analysis.start(True, True, False)
-	#test_pronoun_replacement(text_analysis)
-	#test_identify_subject(text_analysis)
-	test_resolve_coref(text_analysis)
+	await text_analysis.start()
+	await test_resolve_coref(text_analysis)
 	await text_analysis.stop()
 
 if __name__ == "__main__":

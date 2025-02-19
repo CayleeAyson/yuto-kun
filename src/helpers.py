@@ -12,137 +12,143 @@ _active_background_tasks = set()
 #    See: https://docs.python.org/3/library/asyncio-task.html#creating-tasks
 ##########################################################################################
 def fire_and_forget(coroutine, *args, **kwargs):
-    task = asyncio.create_task(coroutine(*args, **kwargs))
-    _active_background_tasks.add(task)
-    task.add_done_callback(_active_background_tasks.discard)
+	task = asyncio.create_task(coroutine(*args, **kwargs))
+	_active_background_tasks.add(task)
+	task.add_done_callback(_active_background_tasks.discard)
 
 ##########################################################################################
 # Set a coroutine to run periodically
 ##########################################################################################
 async def run_periodically(coroutine, period_length, *args, **kwargs):
-    loop = asyncio.get_running_loop()
-    next_run_time = loop.time()
+	loop = asyncio.get_running_loop()
+	next_run_time = loop.time()
 
-    while True:
-        fire_and_forget(coroutine, *args, **kwargs)
+	while True:
+		fire_and_forget(coroutine, *args, **kwargs)
 
-            # Figure out how long to sleep
-        next_run_time += period_length
-        delay = next_run_time - loop.time()
+			# Figure out how long to sleep
+		next_run_time += period_length
+		delay = next_run_time - loop.time()
 
-        if delay < 0:
-            delay = 0  # We’re behind schedule, so sleep for 0 seconds 
-
-        await asyncio.sleep(delay)
+		if delay < 0: delay = 0  # If we're behind schedule, sleep for 0 seconds
+		await asyncio.sleep(delay)
 
 ##########################################################################################
 # Normalizes a value in a range
 # Normalize, clamp between 0, 1, and add +1e-9 to avoid div by zero
 ##########################################################################################
 def normalize(value, min_val, max_val):
-    return max(0, min(1, (value - min_val) / (max_val - min_val + 1e-9)))
+	return max(0, min(1, (value - min_val) / (max_val - min_val + 1e-9)))
 
 ##########################################################################################
 # Get timestamps and outputs in ISO format, along with UTC
 ##########################################################################################
 def get_timestamp():
-    time_stamp = datetime.datetime.now()
-    time_stamp_string = time_stamp.isoformat() + 'Z'
-    return time_stamp_string
+	time_stamp = datetime.datetime.now()
+	time_stamp_string = time_stamp.isoformat() + 'Z'
+	return time_stamp_string
 
 ##########################################################################################
 # Initializes logger for modules running as main
 #  - Reroutes logger to stdout if the module is running as main. Otherwise,
-#    it just returns the root logger. (With a subname if given)
+#    it just returns our main logger. (With a subname if given)
 #  - Meant to be used like this:
 #      self._logger = helpers.init_logger(__name__)
 ##########################################################################################
-def init_logger(module_name, subname=None, debug_level="DEBUG"):
-    if module_name == "__main__":
-        logger = logging.getLogger("main")
-        logger.setLevel(debug_level)
-        logger.propagate = False
+def init_logger(module_name, subname=None, debug_level="DEBUG", log_to_file=False):
+	if module_name == "__main__":
+		logger = logging.getLogger("main")
+		logger.setLevel(debug_level)
+		logger.propagate = False
 
-        ch = logging.StreamHandler()
-        ch.setLevel(debug_level)
+		console_handler = logging.StreamHandler()
+		console_handler.setLevel(debug_level)
 
-        formatter = logging.Formatter('[%(levelname)s]: %(message)s')
-        ch.setFormatter(formatter)
+		formatter = logging.Formatter('[%(levelname)s]: %(message)s')
+		console_handler.setFormatter(formatter)
 
-        logger.addHandler(ch)
-    else:
-        if subname is not None:
-            logger = logging.getLogger(f"main.{subname}")
-        else:
-            logger = logging.getLogger("main")
+		logger.addHandler(console_handler)
+	else:
+		if subname is not None:
+			logger = logging.getLogger(f"main.{subname}")
+		else:
+			logger = logging.getLogger("main")
 
-    return logger
+	if log_to_file is True:
+		file_handler = logging.FileHandler(f"logs/{module_name}.log")
+		file_handler.setLevel(debug_level)
+
+		log_format = logging.Formatter('[%(levelname)s]: %(message)s')
+		file_handler.setFormatter(log_format)
+		logger.addHandler(file_handler)
+
+	return logger
 
 ##########################################################################################
 # Wrapper for starting classes
 ##########################################################################################
 def log_start(func):
-    def wrapper(self, *args, **kwargs):
-        self._logger.info(f"*** Starting {self.__class__.__name__} ***")
-        result = func(self, *args, **kwargs)
-        self._logger.info(f"*** Started {self.__class__.__name__} ***")
-        return result
-    return wrapper
+	async def wrapper(self, *args, **kwargs):
+		self._logger.info(f"*** Starting {self.__class__.__name__} ***")
+		result = await func(self, *args, **kwargs)
+		self._logger.info(f"*** Started {self.__class__.__name__} ***")
+		return result
+	return wrapper
 
 ##########################################################################################
 # Wrapper for stopping classes
 ##########################################################################################
 def log_stop(func):
-    def wrapper(self, *args, **kwargs):
-        self._logger.info(f"*** Stopping {self.__class__.__name__} ***")
-        result = func(self, *args, **kwargs)
-        self._logger.info(f"*** Stopped {self.__class__.__name__} ***")
-        return result
-    return wrapper
+	async def wrapper(self, *args, **kwargs):
+		self._logger.info(f"*** Stopping {self.__class__.__name__} ***")
+		result = await func(self, *args, **kwargs)
+		self._logger.info(f"*** Stopped {self.__class__.__name__} ***")
+		return result
+	return wrapper
 
 ##########################################################################################
 # Extracts exceptions from exception group
 ##########################################################################################
 def extract_exceptions(excgroup):
-    exceptions = []
-    for exc in excgroup.exceptions:
-        if isinstance(exc, ExceptionGroup):
-            exceptions.extend(extract_exceptions(exc))
-        else:
-            exceptions.append(exc)
-    return exceptions
+	exceptions = []
+	for exc in excgroup.exceptions:
+		if isinstance(exc, ExceptionGroup):
+			exceptions.extend(extract_exceptions(exc))
+		else:
+			exceptions.append(exc)
+	return exceptions
 
 ##########################################################################################
 # Handles keyboard interrupts with asyncio loops
 ##########################################################################################
 def keyboard_interrupt_handler(loop, context):
-    exception = context.get("exception")
-    if isinstance(exception, KeyboardInterrupt):
-        return
-    else:
-        loop.default_exception_handler(context)
+	exception = context.get("exception")
+	if isinstance(exception, KeyboardInterrupt):
+		return
+	else:
+		loop.default_exception_handler(context)
 
 ##########################################################################################
 # Testing
 ##########################################################################################
 async def _print_something():
-    print("Hello from a background task")
-    await asyncio.sleep(5)  # Some pretend work
-    print("Background task done")
+	print("Hello from a background task")
+	await asyncio.sleep(5)  # Some pretend work
+	print("Background task done")
 
 async def _get_timestamp():
-     get_timestamp()
-     
+	 get_timestamp()
+	 
 async def main():
-    print_task = asyncio.create_task(run_periodically(_print_something, 4))
-    timestamp_task = asyncio.create_task(run_periodically(_get_timestamp, 0.5))
+	print_task = asyncio.create_task(run_periodically(_print_something, 4))
+	timestamp_task = asyncio.create_task(run_periodically(_get_timestamp, 0.5))
 
-        # Keep main alive for a while so we can see it work
-    await asyncio.sleep(20)
+		# Keep main alive for a while so we can see it work
+	await asyncio.sleep(20)
 
-        # Cancel the periodic loop when we’re done
-    print_task.cancel()
-    timestamp_task.cancel()
+		# Cancel the periodic loop when we’re done
+	print_task.cancel()
+	timestamp_task.cancel()
 
 if __name__ == "__main__":
 	asyncio.run(main())

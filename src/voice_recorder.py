@@ -182,6 +182,7 @@ class VoiceActivatedRecorder:
 				except Exception as e:
 					self._logger.error(f"An error occurred during streaming: Type: {type(e)}, Error: {e}")
 					await asyncio.sleep(1)
+					break
 			
 			stream_id += 1
 
@@ -231,7 +232,13 @@ class VoiceActivatedRecorder:
 		except Exception as e:
 			print(f"Error starting audio stream: {e}") # Log errors starting stream
 
-	##########################################################################################
+    ##########################################################################################
+    #  - source: module name
+    #  - content: data
+    #  - data_type: "message", "event"
+    #  - timestamp: the timestamp
+    #  - metadata: "noteworthiness", "event_type", "event_summary", "reasoning", 'intent'
+    ##########################################################################################
 	# Tells Yuto we started speaking
 	##########################################################################################
 	async def _notify_started_speaking(self):
@@ -241,9 +248,9 @@ class VoiceActivatedRecorder:
 			await YutoKun.get_instance().give_context(
 				source="voice_recorder",
 				content="[START]",
-				data_type="message")
+				data_type="chat",
+				timestamp=helpers.get_timestamp())
 
-	##########################################################################################
 	# Sends the voice data to Yuto
 	##########################################################################################
 	async def _handle_recognition_result(self, text):
@@ -253,7 +260,8 @@ class VoiceActivatedRecorder:
 			await YutoKun.get_instance().give_context(
 				source="voice_recorder",
 				content=text,
-				data_type="message")
+				data_type="chat",
+				timestamp=helpers.get_timestamp())
 
 ##########################################################################################
 # Main test driver

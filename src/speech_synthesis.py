@@ -5,7 +5,6 @@ import numpy as np
 
 import helpers
 import asyncio
-
 ##########################################################################################
 # Speech Synthesizer
 #  - Uses azure's speech synthesis to convert text to speech
@@ -27,7 +26,7 @@ class SpeechSynthesizer:
 		self.rate=rate				   # The rate of the speech
 		self.style=style			   # The style of the speech (whispering, etc.)
 		self.device_name = device_name # The device to play the audio on
-		
+
 			# Configure the speech synthesizer
 		self.speech_config = speechsdk.SpeechConfig(subscription=subscription_key, region=region)
 		self.speech_config.set_speech_synthesis_output_format(audio_format)
@@ -116,7 +115,8 @@ class SpeechSynthesizer:
 	# Will wait until done speaking, then return
 	##########################################################################################
 	async def wait_till_done_speaking(self):
-		sd.wait()
+		await asyncio.sleep(3)
+		await asyncio.to_thread(sd.wait)
 
 	##########################################################################################
 	# Starts the audio input stream
@@ -134,7 +134,7 @@ class SpeechSynthesizer:
 
 		audio_array = np.frombuffer(audio_data, dtype=np.int16)
 		sd.play(audio_array, samplerate=44100, device=device_id)
-
+	
 			# Clear audio buffer for the next voice message
 		self._audio_output_callback.clear_buffer()
 

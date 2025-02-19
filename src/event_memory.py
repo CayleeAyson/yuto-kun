@@ -1,4 +1,3 @@
-from openai import AsyncOpenAI
 
 ##########################################################################################
 # Event Memory
@@ -7,6 +6,7 @@ from openai import AsyncOpenAI
 ##########################################################################################
 class EventMemory():
 	def __init__(self):
+		pass
 
 	async def start(self):
 		pass

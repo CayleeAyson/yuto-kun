@@ -5,7 +5,7 @@ import base64
 import asyncio
 import textwrap
 import datetime
-import prompts
+import prompts.prompts as prompts
 from collections import deque
 
 import argparse
@@ -19,7 +19,7 @@ from google.genai import types
 from sentence_transformers import SentenceTransformer
 from sklearn.metrics.pairwise import cosine_similarity
 
-import prompts.prompts
+import prompts.prompts as prompts
 
 ##########################################################################################
 # EventLogger

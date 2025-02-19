@@ -6,7 +6,7 @@ from google.genai import types
 import time
 import argparse
 import re
-import prompts
+import prompts.prompts as prompts
 
 class LLMEventLabeler:
 	def __init__(self, log_filepath, output_filepath):

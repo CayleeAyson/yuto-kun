@@ -5,7 +5,7 @@ import base64
 import io
 import asyncio
 import pyautogui
-import prompts
+import prompts.prompts as prompts
 import os
 from google import genai
 from google.genai import types
@@ -16,6 +16,7 @@ from yuto_kun import YutoKun
 import helpers
 import re
 
+import logging
 
 ##########################################################################################
 # ScreenCapture
@@ -28,8 +29,8 @@ class ScreenCapture():
 	def __init__(self,
 				 device_idx=0,        # Device we're capturing. 0 is main monitor.
 				 capture_fps=4,       # How many frames we capture per second
-				 event_duration=2,    # Duration (in seconds) to capture frames before shipping to Gemini
-				 event_cooldown=1.5): # Seconds between events
+				 event_duration=3,    # Duration (in seconds) to capture frames before shipping to Gemini
+				 event_cooldown=2.5): # Seconds between events
 		
 		self._device_idx = device_idx
 		self._capture_fps = capture_fps             
@@ -38,8 +39,7 @@ class ScreenCapture():
 
 			# Open up resources needed
 		self._dxcam = None
-		self._gemini = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
-
+		self._gemini = None
 
 			# A frame is a list of dictionary objects that contain:
 			# "image", "timestamp", "mouse_pos"
@@ -49,7 +49,11 @@ class ScreenCapture():
 		self._frame_buffer = deque(maxlen=self._event_duration * self._capture_fps)
 		self._frame_buffer_lock = asyncio.Lock()
 
-		self._logger = helpers.init_logger(__name__)
+		self._logger = helpers.init_logger(__name__, log_to_file=True)
+
+			# Disable debug and info logging from libraries
+		logging.getLogger("dxcam").setLevel(logging.WARNING)
+		logging.getLogger("models").setLevel(logging.WARNING)
 
 	##########################################################################################
 	# Starts resources
@@ -57,7 +61,13 @@ class ScreenCapture():
 	@helpers.log_start
 	async def start(self):
 		if self._dxcam is None:
-			self._dxcam = dxcam.create(device_idx=self.device_idx)
+			self._dxcam = await asyncio.to_thread(dxcam.create, device_idx=self._device_idx)
+
+		self._gemini = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
+
+			# Give describe screen callback
+		YutoKun.get_instance().describe_screen = self.describe_screen
+		YutoKun.get_instance().get_hovered_object = self.get_hovered_object
 
 	##########################################################################################
 	# Run coroutines
@@ -109,6 +119,7 @@ class ScreenCapture():
 				self._last_captured_frame = frame
 
 			self._frame_buffer.append(frame)
+			#print("Captured frame")
 
 	##########################################################################################
 	# Grabs the last moment description
@@ -120,146 +131,139 @@ class ScreenCapture():
 	# Asks Gemini for a description of the current moment, given the current frame buffer
 	##########################################################################################
 	async def _create_event_description(self):
-			# Ship all the frames to Gemini
 		content = []
-		async with self._frame_buffer_lock:
-			loop = asyncio.get_event_loop()
-			start_time = loop.time()
+		loop = asyncio.get_event_loop()
+		start_time = loop.time()
 
-			event_timestamp = self._frame_buffer[0]["timestamp"]
-			for idx, frame in enumerate(self._frame_buffer, start=1):
-				base64_image = self._convert_PIL_to_base64(frame["image"])
-				image_part = types.Part.from_bytes(data=base64_image, mime_type='image/jpeg')
+			# Compile all the frames
+		event_timestamp = self._frame_buffer[0]["timestamp"]
+		for idx, frame in enumerate(self._frame_buffer, start=1):
+			base64_image = self._convert_PIL_to_base64(frame["image"])
+			image_part = types.Part.from_bytes(data=base64_image, mime_type='image/jpeg')
 
-				text_description = f'Frame {idx} occurring at timestamp {frame["timestamp"]}:'
-				text_part = types.Part.from_text(text=text_description) 
+			text_description = f'Frame {idx} occurring at timestamp {frame["timestamp"]}:'
+			text_part = types.Part.from_text(text=text_description) 
 
-				content.append(types.Content(role="user", parts=[text_part, image_part]))
+			content.append(types.Content(role="user", parts=[text_part, image_part]))
 
-			try:
-				response = await self._gemini.aio.models.generate_content(
-					model="gemini-2.0-flash",
-					contents=content,
-					config=types.GenerateContentConfig(
-						system_instruction=prompts.EVENT_DESCRIBER,
-						temperature=1.0
-						)
+		try:  # Ship it off to Gemini
+			response = await self._gemini.aio.models.generate_content(
+				model="gemini-2.0-flash",
+				contents=content,
+				config=types.GenerateContentConfig(
+					system_instruction=prompts.EVENT_DESCRIBER,
+					temperature=0.0
 					)
-				
-			except Exception as e:
-				print(f"Error: {e}")
-				return
-				
+				)
+		except Exception as e:
+			print(f"Error: {e}")
+			raise
+
 		self._logger.debug(f"Time took to get moment description: {loop.time() - start_time}")
-		description = response.text
 		
-			# Remove whitespace and random newlines
-		description = description.replace("\n", " ")
-		description = description.strip() 
+		description = response.text
+		description = description.replace("\n", " ").strip()
 
 			# Replace all instances of "the user" with "Twilli"
 		description = re.sub(r'(?i)the user', 'Twilli', description)
+		self._logger.debug(f"Got event description: {description}")
 
+		start_time = loop.time()
+		try: # Summarize the event
+			response = await self._gemini.aio.models.generate_content(
+					model="gemini-2.0-flash",
+					contents=description,
+					config=types.GenerateContentConfig(
+						system_instruction=prompts.EVENT_SUMMARIZER,
+						temperature=0.0
+						)
+					)
+		except Exception as e:
+			print(f"Error: {e}")
+			raise
+		self._logger.debug(f"Time took to summarize event description: {loop.time() - start_time}")
+		
+		summary = response.text
+		summary = description.replace("\n", " ").strip()
+
+		self._logger.debug(f"Summarized event: {summary}")
+
+			#  - source: module name
+			#  - content: data
+			#  - data_type: "message", "event"
+			#  - timestamp: the timestamp
+			#  - metadata: "noteworthiness", "event_type", "event_summary", "reasoning", 'intent'
 		if __name__ != "__main__":
 			await YutoKun.get_instance().give_context(
 						source=__name__,
 						content=description,
 						data_type="event",
-						timestamp=event_timestamp
+						timestamp=event_timestamp,
+						metadata={"event_summary": summary}
 					)
 
 	##########################################################################################
-	# Asks GPT what object we're hovering over
+	# What am I hovering over?
 	##########################################################################################
 	async def get_hovered_object(self):
-		if self._last_captured_frame == None:
-			self._logger.error("No last frame to find hovered object!")
-			return
-		
-		#print("Checking for hovered object...")
-
-		SYSTEM_MESSAGE = f"""
-		You are an AI vision assistant designed to analyze images and identify objects within them.
-		The user will provide a screenshot containing a cursor marker that marks a specific point of interest. 
-		The cursor marker is a red circle with a cyan cross.
-
-		Your goal is to:
-		 - Identify the object directly under or closest to the cursor marker.
-		 - Describe the object in detail, including its shape, color, texture, and any visible text or symbols.
-		 - If the object is part of a user interface (UI), explain its function.
-		 - If the object is part of a game world, describe what it looks like and its possible use or significance.
-		 - If the object contains written text, such as a sign or billboard, say what is written.
-		 - If the cursor marker is placed ambiguously (e.g., between multiple objects), provide the most likely object based on its proximity to the dot.
-		 - Do not describe the entire image unless explicitly asked—only focus on the object marked by the cyan dot.
-
-		Always be concise but descriptive, providing useful context about what the object might represent.
-		"""
-
-		USER_MESSAGE = f"""
-		This is a screenshot of a game or application. A cursor marker has been placed on the object I am selecting. 
-		Identify the object directly under or closest to the cursor marker and describe it in detail.
-		"""
-
-		content = [USER_MESSAGE]
-
-		async with self._last_captured_frame_lock:
-			image = self._last_captured_frame["image"]
-			mouse_pos = self._last_captured_frame["mouse_pos"]
+		image = self._last_captured_frame["image"]
+		mouse_pos = self._last_captured_frame["mouse_pos"]
 
 			# Paint a cursor marker
 		image = self._add_circle_to_image(image, mouse_pos.x, mouse_pos.y)
 		image = self._add_crosshair_to_image(image, mouse_pos.x, mouse_pos.y)
 
 		base64_image = self._convert_PIL_to_base64(image)
-		content.append(types.Part.from_bytes(data=base64_image, mime_type='image/jpeg'))
+		image_part = types.Part.from_bytes(data=base64_image, mime_type='image/jpeg')
 
+		loop = asyncio.get_running_loop()
+		start_time = loop.time()
+
+		self._logger.debug("Getting hovered object...")
 		try:
-			response = await self._genai.aio.models.generate_content(
-				model="gemini-2.0-flash-exp",
-				contents=content,
-				config=types.GenerateContentConfig(system_instruction=SYSTEM_MESSAGE)
+			response = await self._gemini.aio.models.generate_content(
+				model="gemini-2.0-flash",
+				contents=["Here is the screenshot:", image_part],
+				config=types.GenerateContentConfig(
+					system_instruction=prompts.GET_HOVERED_OBJECT,
+					temperature=0.0
+					)
 				)
 			description = response.text
-
-			print("Hovered object:", description)
-			return description
-
 		except Exception as e:
 			print(f"Error: {e}")
-			return f"Error: {e}"
+
+		
+		self._logger.debug(f"Time took to get hovered object: {loop.time() - start_time}")
+		return "[HOVERED_OBJECT]: " + description
 
 	##########################################################################################
 	# Asks GPT to describe the image
 	# Takes in PIL image
 	##########################################################################################
-	async def _describe_image(self, image):
-		SYSTEM_MESSAGE = f"""
-		You are an AI that analyzes an image and describes it.
-		"""
-		USER_MESSAGE = f"""
-		Describe the object in this image in as much detail as possible. 
-		Focus on its shape, color, texture, and any recognizable features.
-		Read out any text you see on the object.
-		"""
-		messages = [{"role": "system", "content": SYSTEM_MESSAGE}]
-		content = [{"type": "text", "text": USER_MESSAGE}]
+	async def describe_screen(self):
+		base64_image = self._convert_PIL_to_base64(self._last_captured_frame["image"])
+		image_part = types.Part.from_bytes(data=base64_image, mime_type='image/jpeg')
 
-		base64_image = self._convert_PIL_to_base64(image)
-		content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{base64_image}"}})
+		loop = asyncio.get_running_loop()
+		start_time = loop.time()
 
-		print("Describing Image...")
+		self._logger.debug("Describing Image...")
 		try:
-			messages.append({"role": "user", "content": content})
-			response = await self._openai.chat.completions.create(
-				model=self._model,
-				messages=messages,
-				temperature=self._temperature,
-				max_tokens=1000
+			response = await self._gemini.aio.models.generate_content(
+				model="gemini-2.0-flash",
+				contents=["Here is the screenshot:", image_part],
+				config=types.GenerateContentConfig(
+					system_instruction=prompts.DESCRIBE_SCREEN,
+					temperature=0.0
+					)
 				)
-			response = response.choices[0].message.content
-			return response
+			description = response.text
 		except Exception as e:
 			return f"Error: {e}"
+
+		self._logger.debug(f"Time took to describe screen: {loop.time() - start_time}")
+		return "[SCREEN DESCRIPTION]: " + description
 
 	##########################################################################################
 	# Helper function, adds a filled circle to the given location to a PIL image
@@ -298,11 +302,11 @@ class ScreenCapture():
 # Testing
 ##########################################################################################
 async def main():
-	YutoKun()
 	screen_capture = ScreenCapture()
 	try:
+		await screen_capture.start()
 		print("Press Ctrl+C to exit.")
-
+		
 		try:
 			await asyncio.create_task(screen_capture.run())
 		except Exception as e:
