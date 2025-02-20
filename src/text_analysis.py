@@ -196,9 +196,11 @@ class TextAnalysis:
 				nouns.append(token_text_list[index])
 
 			# Save the prefix and remove if for conjugation. It helps it
-		if ':' in last_sentence_token_list[1]:
-			speaker = last_sentence_token_list[0]
-			last_sentence = " ".join(last_sentence_token_list[2:])
+		colon_index = next((i for i, token in enumerate(last_sentence_token_list) if ':' in token), None)
+		if colon_index is not None:
+			speaker = " ".join(last_sentence_token_list[:colon_index])
+			speaker = re.sub(r'\s*-\s*', '-', speaker) # Remove whitespace inbetween '-'
+			last_sentence = " ".join(last_sentence_token_list[colon_index+1:])
 		else:
 			speaker = None
 			last_sentence = " ".join(last_sentence_token_list)
@@ -251,10 +253,9 @@ class TextAnalysis:
 
 		reformed_sentence = " ".join(text_tokens)
 		
-			# Manually fixes spacing issues from 
+			# Manually fixes spacing issues from tokenization
 		reformed_sentence = re.sub(r"\s+(n't|'s|'re|!|,|\.|\?)", r"\1", reformed_sentence)
 		reformed_sentence = re.sub(r'\s*-\s*', '-', reformed_sentence)
-		reformed_sentence = re.sub(r":\s+", ":", reformed_sentence)
 
 			# Capitlizes sentence
 		reformed_sentence = reformed_sentence[0].upper() + reformed_sentence[1:]
@@ -283,9 +284,9 @@ class TextAnalysis:
 # Test functions
 ##########################################################################################
 async def test_resolve_coref(text_analysis: TextAnalysis):
-	test_texts = [(["Chat-bot: I am so happy to see you using my coref package."],
+	test_texts = [(["Chatbot: I am so happy to see you using my coref package."],
 
-			   		"Chat-bot: It is very fast!"
+			   		"Chatbot: It is very fast!"
 					),
 
 				  (["Twilli: Hey, Yuto-kun! How's it going?",
