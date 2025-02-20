@@ -44,7 +44,7 @@ def configure_logging():
 
 		# Set up logging to file
 	today = date.today().strftime("%m-%d-%Y")
-	file_handler = logging.FileHandler(f"logs/{today}-yuto.log")
+	file_handler = logging.FileHandler(f"./logs/{today}-yuto.log")
 	file_handler.setLevel(logging.DEBUG)
 	file_handler.setFormatter(log_format)
 	logger.addHandler(file_handler)

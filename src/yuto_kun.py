@@ -86,7 +86,9 @@ class YutoKun():
 		self._text_analysis = TextAnalysis()
 		self._vector_database = VectorDatabase()
 
+			# Logging
 		self._logger = helpers.init_logger(__name__)
+		self._message_history_file = None
 
 	class Mood(StrEnum):
 		HAPPY = "Happy"
@@ -99,6 +101,11 @@ class YutoKun():
 	##########################################################################################
 	@helpers.log_start
 	async def start(self):
+		try:
+			self._chat_history_file = open("./logs/message_history", "a", encoding="utf-8")
+		except Exception as e:
+			self._logger.error(f"Failed to open chat history file: {e}")
+	
 		async with asyncio.TaskGroup() as tg:
 			tg.create_task(self._vtube_client.authenticate_and_connect())
 			tg.create_task(self._vector_database.start())
@@ -108,7 +115,7 @@ class YutoKun():
 	##########################################################################################
 	async def run(self):
 		async with asyncio.TaskGroup() as tg:
-			tg.create_task(helpers.run_periodically(self._check_idle_response, 1.0, 1.0))
+			tg.create_task(helpers.run_periodically(self._check_idle_response, 5.0, 5.0))
 
 	##########################################################################################
 	# Stops all the modules
@@ -201,8 +208,7 @@ class YutoKun():
 		self._is_speaking = True
 		self._logger.info(f"Sending Message:\n{message}")
 
-		loop = asyncio.get_event_loop()
-		time_start = loop.time()
+		timer = helpers.get_timer()
 			# Lock the message history down because we want to respond to the last message
 		async with self._message_history_lock:
 				# If no message, just trigger a response with whatever is in the message history
@@ -221,7 +227,7 @@ class YutoKun():
 				)
 			text_response = response.text
 			self._logger.debug(f"Got Response: {text_response}")
-			self._logger.debug(f"Time took to get response: {loop.time() - time_start}")
+			self._logger.debug(f"Time took to get response: {timer.get_time_elapsed()}")
 
 				# Extract emotes from message
 			emotes = re.findall(r'\[EMOTE:\s*[^\]]+\]', text_response)
@@ -279,9 +285,8 @@ class YutoKun():
 
 		new_chat = "Twilli:" + data["content"]
 
-		loop = asyncio.get_event_loop()
-		time_start = loop.time()
-		
+
+		timer = helpers.get_timer()
 		async with asyncio.TaskGroup() as tg:
 			fact_task = tg.create_task(self._get_relevant_facts(data["content"]))
 			target_task = tg.create_task(self._gemini.aio.models.generate_content(
@@ -294,7 +299,7 @@ class YutoKun():
 		response = await target_task
 
 		self._logger.debug(f"Message categorized as being directed at: {response.text}")
-		self._logger.debug(f"Time took to categorize: {loop.time() - time_start}")
+		self._logger.debug(f"Time took to categorize: {timer.get_time_elapsed()}")
 
 			# [TODO]:
 			# Find relevant memories, might aid in determining will_respond
@@ -335,22 +340,26 @@ class YutoKun():
 		if will_respond is True:
 			message = self._create_message(new_chat, "CHAT", memories, facts_to_send)
 			response = await self._trigger_response(message)
+			response = response.strip()
 
 				# Append our chat, then Yuto's chat
 			self._message_history.append(new_chat)
+			self._message_history_file.write(new_chat + "\n")
+
 			if response is not None:
 				self._message_history.append("Yuto-kun: " + response)
+				self._message_history_file.write("Yuto-kun: " + response + "\n")
 				self._logger.info(f"Yuto-kun: {response}")
 
 		else: # Just append our chat
 			self._message_history.append(new_chat)
+			self._message_history_file.write(new_chat + "\n")
 
 	##########################################################################################
 	# Process screen_capture events
 	##########################################################################################
 	async def _process_screen_capture_input(self, data):
-		loop = asyncio.get_event_loop()
-		time_start = loop.time()
+		timer = helpers.get_timer()
 
 			# Classify event noteworthiness
 		self._logger.debug(f"Classifying event!")
@@ -369,7 +378,7 @@ class YutoKun():
 		rating = int(response.text)
 
 		self._logger.debug(f"Event rated as: {rating}")
-		self._logger.debug(f"Time took to classify: {loop.time() - time_start}")
+		self._logger.debug(f"Time took to classify: {timer.get_time_elapsed()}")
 
 			# Create new event
 		new_event = {"timestamp": data["timestamp"], 
@@ -384,16 +393,19 @@ class YutoKun():
 			rating -= 1
 
 		self._message_history.append("[EVENT] " + data["content"])
-	
+		self._message_history_file.write("EVENT: " + data["content"] + "\n")
+
 		memories = []
 		if rating >= 4:
 			facts_to_send = await self._get_relevant_facts(data["content"])
 					
 			message = self._create_message(data["content"], "EVENT", memories, facts_to_send)
 			response = await self._trigger_response(message)
+			response = response.strip()
 
 			if response is not None:
 				self._message_history.append("Yuto-kun: " + response)
+				self._message_history_file.write("Yuto-kun: " + response + "\n")
 				self._logger.info(f"Yuto-kun: {response}")
 
 	##########################################################################################

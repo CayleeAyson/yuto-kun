@@ -118,38 +118,19 @@ class VectorDatabase:
 	#   - returns a list of responses and their correspopnding similarity scores
 	##########################################################################################
 	async def query_fact(self, query:str, top_k=3):
-			# Remove any speaker prefixes
-		if ":" in query:
+		if ":" in query: # Remove any speaker prefixes, otherwise it'll ruin similarity scores
 			query = query.split(":", 1)[1].strip()
 
 		embedding = await self._text_analysis.embed(query, "query")
-		response = await self.query(embedding, self.facts_namespace, top_k=top_k)
+		response = await self.query(embedding.tolist(), self.facts_namespace, top_k=top_k)
 		
 		self._logger.debug(f"Query: {query}")
-
-			# Check if anything comes up with explicate
-			# If it does, find more facts in the same category
-		for match in response["matches"]:
-			if "explicate" in match["metadata"]:
-				metadata_filter = {"categories": {"$in": match["metadata"]["categories"]}}
-
-				new_response = await self.query(embedding, 
-											self.facts_namespace,
-											filter=metadata_filter,
-											include_metadata=True,
-											top_k=10)
-				
-				for new_match in new_response["matches"]:
-					new_match["score"] += 3
-
-				response = new_response
 
 		facts = []
 		for match in response["matches"]:
 			fact = {"text": match["metadata"]["text"], 
 		            "score": match["score"], 
-					"categories": match["metadata"]["categories"], 
-					"traits": match["metadata"]["traits"]}
+					"categories": match["metadata"]["categories"]}
 
 			if "addendum" in match["metadata"]:
 				fact["text"] += " " + match["metadata"]["addendum"]
@@ -183,22 +164,22 @@ class VectorDatabase:
 # Test functions
 ##########################################################################################
 async def test_queries(vector_db: VectorDatabase):
-	queries = ["When were Yuto born?",
-				"When were Yuto-kun born?"]
+	queries = ["When was Yuto born?",
+				"When was Yuto-kun born?"]
 
 	for query in queries:
 		responses = await vector_db.query_fact(query)
 		
 		print(f"[Query]: {query}")
 		for response in responses:
-			print(f"{response['fact']} (score: {response['score']})")
+			print(f"{response['text']} (score: {response['score']})")
 
 async def main():
 	vector_db = VectorDatabase()
 
 	try:
 		await vector_db.start()
-		await vector_db.upsert_all_facts()
+		#await vector_db.upsert_all_facts()
 		await test_queries(vector_db)
 	finally:
 		await vector_db.stop()

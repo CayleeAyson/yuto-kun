@@ -75,7 +75,7 @@ def init_logger(module_name, subname=None, debug_level="DEBUG", log_to_file=Fals
 			logger = logging.getLogger("main")
 
 	if log_to_file is True:
-		file_handler = logging.FileHandler(f"logs/{module_name}.log")
+		file_handler = logging.FileHandler(f"./logs/{module_name}.log")
 		file_handler.setLevel(debug_level)
 
 		log_format = logging.Formatter('[%(levelname)s]: %(message)s')
@@ -130,6 +130,28 @@ async def time_method(self, func, *args, **kwargs):
 
 	return result
 
+class ExecutionTimer:
+	def __init__(self):
+		self.start_time = None
+	
+	def __enter__(self):
+		self.start_time = asyncio.get_event_loop().time()
+		return self
+	
+	def __exit__(self, exc_type, exc_value, traceback):
+		duration = asyncio.get_event_loop().time() - self.start_time
+		logging.getLogger("main").info(f"Execution took {duration} seconds")
+
+	def start(self):
+		self.start_time = asyncio.get_event_loop().time()
+		return self
+	
+	def get_time_elapsed(self):
+		return asyncio.get_event_loop().time() - self.start_time
+
+def get_timer():
+	return ExecutionTimer().start()
+	
 ##########################################################################################
 # Extracts exceptions from exception group
 ##########################################################################################

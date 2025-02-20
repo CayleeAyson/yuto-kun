@@ -3,13 +3,14 @@ import asyncio
 import helpers
 import re
 
-from fastcoref import spacy_component
+from fastcoref import LingMessCoref
 from sentence_transformers import SentenceTransformer
 import spacy
 import logging
 
 from torch import Tensor
-
+from datasets.utils.logging import disable_progress_bar
+disable_progress_bar()
 ##########################################################################################
 # Analyizes and modifies text
 ##########################################################################################
@@ -25,7 +26,7 @@ class TextAnalysis:
 		self._started = False
 
 		self._nlp = None
-		self._nlp_coref = None
+		self._fcoref = None
 
 		self._embedding_model = None
 		self._embedding_model_name = embedding_model_name
@@ -52,7 +53,20 @@ class TextAnalysis:
 		if load_spacy is True:
 			self._nlp = await asyncio.to_thread(spacy.load, "en_core_web_sm")
 			self._nlp.tokenizer.add_special_case("Yuto-kun", [{"ORTH": "Yuto-kun"}]) # Make yuto-kun a single token
+			self._nlp.tokenizer.add_special_case("Yuto-kun's", [{"ORTH": "Yuto-kun"}, {"ORTH": "'s"}])
+			self._nlp.tokenizer.add_special_case("Yuto-kun'm", [{"ORTH": "Yuto-kun"}, {"ORTH": "'m"}])
+			self._nlp.tokenizer.add_special_case("Yuto-kun're", [{"ORTH": "Yuto-kun"}, {"ORTH": "'re"}])
 			self._nlp.tokenizer.add_special_case("yuto-kun", [{"ORTH": "yuto-kun"}])
+
+			self._nlp.tokenizer.add_special_case("Twilli", [{"ORTH": "Twilli"}])
+			self._nlp.tokenizer.add_special_case("Twilli's", [{"ORTH": "Twilli"}, {"ORTH": "'s"}])
+			self._nlp.tokenizer.add_special_case("Twilli'm", [{"ORTH": "Twilli"}, {"ORTH": "'m"}])
+			self._nlp.tokenizer.add_special_case("Twilli're", [{"ORTH": "Twilli"}, {"ORTH": "'re"}])
+
+			self._nlp.tokenizer.add_special_case("'m", [{"ORTH": "'m"}])
+			self._nlp.tokenizer.add_special_case("'re", [{"ORTH": "'re"}])
+			self._nlp.tokenizer.add_special_case("'s", [{"ORTH": "'s"}])
+
 			self._logger.info("Loaded 'en_core_web_sm' model.")
 
 		if load_embedding is True:
@@ -68,18 +82,8 @@ class TextAnalysis:
 				raise
 
 		if load_coref is True:
-			self._nlp_coref = await asyncio.to_thread(spacy.load,
-														name="en_core_web_sm",
-														disable=["parser", "lemmatizer", "textcat"])
-			self._nlp_coref.add_pipe(
-				factory_name="fastcoref",
-				config={'model_architecture': 'LingMessCoref',
-						'model_path': 'biu-nlp/lingmess-coref',
-						'device': 'cuda',
-						'enable_progress_bar': False})
-			
-			self._nlp_coref.tokenizer.add_special_case("Yuto-kun", [{"ORTH": "Yuto-kun"}])  # Make yuto-kun a single token
-			self._nlp_coref.tokenizer.add_special_case("yuto-kun", [{"ORTH": "yuto-kun"}])
+			self._fcoref = await asyncio.to_thread(LingMessCoref, device='cuda:0', enable_progress_bar=False)
+			self._logger.info("Loaded fastcoref.")
 
 	##########################################################################################
 	# Uninitializes
@@ -116,31 +120,40 @@ class TextAnalysis:
 		if self._started is False:
 			self._logger.error("TextAnalysis not started!")
 			return
-		
+
 			# If the pronoun is first person, replace with the speaker
 			# This helps future coreference resolutions too
 		if ':' in sentence:
 			speaker = sentence.split(":", 1)[0]
 			
-			pattern = re.compile(r"\b(I|I'm|me|my|mine|myself)\b", re.IGNORECASE)
+			pattern = re.compile(r"\b(I|I'm|me|myself)\b", re.IGNORECASE)
 			sentence = pattern.sub(speaker, sentence)
 
 		full_text = "\n".join(context + [sentence])
 
 			# Get clusters
-		doc = await asyncio.to_thread(self._nlp_coref, full_text)
-		clusters = doc._.coref_clusters
+		doc = await asyncio.to_thread(self._nlp, full_text)
+		prediction = self._fcoref.predict([token.text for token in doc], is_split_into_words=True)
+
+		clusters = prediction.get_clusters(as_strings=False)
 		clusters_indices = []
+			
+		if detailed_debug is True:
+			self._logger.debug(f"Tokens: {[token.text for token in doc]}")
+			self._logger.debug(f"Clusters: {clusters}")
 		
 			# Find token index of each cluster
 		for cluster in clusters:
 			cluster_indices = []
-			for char_span in cluster:
-				span = doc.char_span(char_span[0],char_span[1])
-				cluster_indices.append(span.start)
+			for left_idx, right_idx, in cluster:
+				if right_idx - left_idx == 1:  # TODO: Right now, we're only considering nouns that are only one woord
+					span = doc[left_idx:right_idx]
+					cluster_indices.append(span.start)
+
 			clusters_indices.append(cluster_indices)
 
 		if detailed_debug is True:
+			self._logger.debug(f"Tokens: {[token.text for token in doc]}")
 			self._logger.debug(f"Clusters: {clusters}")
 			self._logger.debug(f"Cluster indices: {clusters_indices}")
 			self._logger.debug(f"Cluster words: {[[doc[index].text for index in cluster_indices] for cluster_indices in clusters_indices]}")
@@ -152,7 +165,7 @@ class TextAnalysis:
 		for cluster_indices in clusters_indices:
 			noun_index = None 
 			for index in cluster_indices: # It doesn't recognize yuto-kun as a proper noun sometimes
-				if doc[index].pos_ in ["NOUN", "PROPN"] or doc[index].text.lower() == "yuto-kun":
+				if doc[index].pos_ in ["NOUN", "PROPN"] or doc[index].text.lower() in ["yuto-kun"]:
 					noun_index = index
 					break
 
@@ -177,23 +190,22 @@ class TextAnalysis:
 				# Change each word in the cluster to the cluster's noun
 			resolved_index = resolved_indices[idx]
 			for index in cluster_indices:
+
+					# Resolve token. Add an 's if it's possessive
+				if doc[index].text.lower() in ["mine", "yours", "his", "hers", "its", "ours", "theirs", "your"]:
+					token_text_list[index] = doc[resolved_index].text + "'s"
+				else:
+					token_text_list[index] = doc[resolved_index].text
+				
 				if detailed_debug is True:
-					self._logger.debug(f"Changed token '{token_text_list[index]}' to '{doc[resolved_index].text}'")
-
-				token_text_list[index] = doc[resolved_index].text
-
+					self._logger.debug(f"Changed token '{doc[index].text}' to '{token_text_list[index]}'")
+		
 		if detailed_debug is True:
 			self._logger.debug(f"Resolved tokens: {token_text_list}")
 
 			# Get the subset of tokens after the last newline ("\n")
 		last_newline_index = len(token_text_list) - 1 - token_text_list[::-1].index("\n")
 		last_sentence_token_list = token_text_list[last_newline_index + 1:] if last_newline_index != -1 else token_text_list
-
-			# Get all the nouns we've used to replace
-		nouns = []
-		for index in resolved_indices:
-			if index != -1 and index > last_newline_index:
-				nouns.append(token_text_list[index])
 
 			# Save the prefix and remove if for conjugation. It helps it
 		colon_index = next((i for i, token in enumerate(last_sentence_token_list) if ':' in token), None)
@@ -205,7 +217,7 @@ class TextAnalysis:
 			speaker = None
 			last_sentence = " ".join(last_sentence_token_list)
 
-		conjugated_sentence = await self.conjugate_verbs(last_sentence, detailed_debug=detailed_debug)
+		conjugated_sentence = await self.conjugate_verbs(last_sentence, detailed_debug)
 		
 			# Add the speaker back
 		if speaker is not None:
@@ -219,6 +231,10 @@ class TextAnalysis:
 	async def conjugate_verbs(self, sentence, detailed_debug=False):
 		doc = await asyncio.to_thread(self._nlp, sentence)
 		text_tokens = [token.text for token in doc]
+
+		if detailed_debug is True:
+			self._logger.debug(f"Tokens: {text_tokens}")
+			self._logger.debug(f"POS: {[token.pos_ for token in doc]}")
 
 		for token in doc:
 			if token.pos_ in ("NOUN", "PROPN"): # If we've found a noun
@@ -240,8 +256,6 @@ class TextAnalysis:
 						text_tokens[verb_index] = "is"
 					elif verb_text.lower() == "were":
 						text_tokens[verb_index] = "was"
-
-						text_tokens[verb_index] = "is"
 					elif verb_text.lower() == "have":
 						text_tokens[verb_index] = "has"
 					elif verb_text.lower() == "do":
@@ -319,12 +333,21 @@ async def test_resolve_coref(text_analysis: TextAnalysis):
 
 				  	"Twilli: Don't you dare!" # Should not resolve to Yuto-kun
 					),
+
+					(["Twilli: Yuto-kun, how about you try harder?",
+				  	"Yuto-kun: I don't wanna!"],
+
+				  	"Twilli: I'm going to delete your code!"
+					),
+
+					(["Twilli: Yuto-kun, how about you try harder?",
+				  	"Yuto-kun: I don't wanna!"],
+
+				  	"Twilli: Hey! That's mine! That's not yours!"
+					),
 				  ]
 
 	for test_context, test_sentence in test_texts:
-		loop = asyncio.get_event_loop()
-		start_time = loop.time()
-
 		result = await helpers.time_function(text_analysis.resolve_corefs,
 									   		 text_analysis._logger,
 									   		 test_context, 
@@ -332,7 +355,6 @@ async def test_resolve_coref(text_analysis: TextAnalysis):
 											 detailed_debug=False)
 
 		print(f"'{test_sentence}' turned into '{result}'")
-		print(f"Time took: {loop.time() - start_time}")
 
 ##########################################################################################
 async def test_conjugate_verbs(text_analysis: TextAnalysis):
@@ -344,16 +366,12 @@ async def test_conjugate_verbs(text_analysis: TextAnalysis):
 				  ]
 
 	for test_sentence in test_texts:
-		loop = asyncio.get_event_loop()
-		start_time = loop.time()
-
 		result = await helpers.time_function(text_analysis.conjugate_verbs,
 									   		 text_analysis._logger,
 									   		 test_sentence, 
 											 detailed_debug=True)
 
 		print(f"'{test_sentence}' turned into '{result}'")
-		print(f"Time took: {loop.time() - start_time}")
 
 ##########################################################################################
 async def main():
