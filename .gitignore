@@ -39,6 +39,7 @@ MANIFEST
 
 .vscode
 
+logs/*
 # Project specific stuff
 expressions.txt
 yuto.log
