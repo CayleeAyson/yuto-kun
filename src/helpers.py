@@ -93,6 +93,7 @@ def log_start(func):
 		result = await func(self, *args, **kwargs)
 		self._logger.info(f"*** Started {self.__class__.__name__} ***")
 		return result
+
 	return wrapper
 
 ##########################################################################################
@@ -102,9 +103,32 @@ def log_stop(func):
 	async def wrapper(self, *args, **kwargs):
 		self._logger.info(f"*** Stopping {self.__class__.__name__} ***")
 		result = await func(self, *args, **kwargs)
+		
 		self._logger.info(f"*** Stopped {self.__class__.__name__} ***")
 		return result
+	
 	return wrapper
+
+##########################################################################################
+# Helpers to time the execution time of functions
+##########################################################################################
+async def time_function(func, logger, *args, **kwargs):
+	loop = asyncio.get_running_loop()
+	start_time = loop.time()
+
+	result = await func(*args, **kwargs)
+	logger.info(f"The function {func.__name__} took {loop.time() - start_time}")
+
+	return result
+
+async def time_method(self, func, *args, **kwargs):
+	loop = asyncio.get_running_loop()
+	start_time = loop.time()
+
+	result = await func(self, *args, **kwargs)
+	self._logger.info(f"The function {func.__name__} took {loop.time() - start_time}")
+
+	return result
 
 ##########################################################################################
 # Extracts exceptions from exception group
