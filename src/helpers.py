@@ -55,7 +55,7 @@ def get_timestamp():
 #  - Meant to be used like this:
 #      self._logger = helpers.init_logger(__name__)
 ##########################################################################################
-def init_logger(module_name, subname=None, debug_level="DEBUG", log_to_file=False):
+def init_logger(module_name, subname, debug_level="DEBUG", log_to_file=False):
 	if module_name == "__main__":
 		logger = logging.getLogger("main")
 		logger.setLevel(debug_level)
@@ -68,20 +68,18 @@ def init_logger(module_name, subname=None, debug_level="DEBUG", log_to_file=Fals
 		console_handler.setFormatter(formatter)
 
 		logger.addHandler(console_handler)
+
 	else:
-		if subname is not None:
-			logger = logging.getLogger(f"main.{subname}")
-		else:
-			logger = logging.getLogger("main")
+		logger = logging.getLogger(f"main.{subname}")
 
 	if log_to_file is True:
-		file_handler = logging.FileHandler(f"./logs/{module_name}.log")
+		file_handler = logging.FileHandler(f"./logs/{subname}.log")
 		file_handler.setLevel(debug_level)
 
 		log_format = logging.Formatter('[%(levelname)s]: %(message)s')
 		file_handler.setFormatter(log_format)
 		logger.addHandler(file_handler)
-
+		
 	return logger
 
 ##########################################################################################

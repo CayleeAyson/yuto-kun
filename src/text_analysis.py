@@ -104,12 +104,15 @@ class TextAnalysis:
 			self._logger.error("TextAnalysis not started!")
 			return
 
+		timer = helpers.get_timer()
 		response = await asyncio.to_thread(self._embedding_model.encode,
 							   		 	   sentences=text,
 									 	   prompt_name=prompt_name,
-										   show_progress_bar=False)
+										   show_progress_bar=False,
+										   convert_to_numpy=False)
 
-		self._logger.debug(f"Embedded text: {text}")
+	
+		self._logger.debug(f"Embedded text: {text}. Took {timer.get_time_elapsed()} seconds.")
 		return response
 	
 	##########################################################################################
@@ -359,7 +362,7 @@ async def test_resolve_coref(text_analysis: TextAnalysis):
 ##########################################################################################
 async def test_conjugate_verbs(text_analysis: TextAnalysis):
 	test_texts = ["What game do Yuto-kun feel like playing?",
-			      "Yeah, it's really tough, but Twilli're doing a good job!",
+				  "Yeah, it's really tough, but Twilli're doing a good job!",
 				  "Yuto-kun, why don't Yuto-kun try harder?",
 				  "Why haven't Yuto-kun attacked Twilli yet?",
 				  "Twilli'm going to delete Yuto-kun code."

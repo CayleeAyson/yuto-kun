@@ -23,9 +23,7 @@ from vector_database import VectorDatabase
 
 from collections import deque
 
-from sentence_transformers import SentenceTransformer
-from sklearn.metrics.pairwise import cosine_similarity
-
+import torch
 ##########################################################################################
 # Yuto Kun
 #  - Container for all the different modules. Runs everything
@@ -54,18 +52,22 @@ class YutoKun():
 		self._gemini = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
 
 			# Yuto's context
-		self._entire_history = []  # History of all events and chat
+		self._entire_history = []  # History of everything
 		self._message_history = deque(maxlen=100) # Context window of recent events and chats
 		self._message_history_lock = asyncio.Lock()
+		self._entire_message_history = [] # History of all the messages sent to Yuto (events and chats)
 		
-		self._event_list = deque(maxlen=10) # A history of events. Used to compare similar events
-		self._event_list_lock = asyncio.Lock()
+		self._event_history = deque(maxlen=20) # A history of events. Used to compare similar events
+		self._event_history_lock = asyncio.Lock()
 
 			# Thresholds
 		self.FACT_SIMILARITY_THRESHOLD = 0.65
 		self.EVENT_SIMILARITY_THRESHOLD = 0.65
 
 		self.IDLE_TIME_LIMIT = 30
+
+		self.EVENT_RECORD_THRESHOLD = 3
+		self.EVENT_REACT_THRESHOLD = 3
 
 			# Yuto's state
 		self._is_speaking = False
@@ -87,7 +89,7 @@ class YutoKun():
 		self._vector_database = VectorDatabase()
 
 			# Logging
-		self._logger = helpers.init_logger(__name__)
+		self._logger = helpers.init_logger(__name__, self.__class__.__name__)
 		self._message_history_file = None
 
 	class Mood(StrEnum):
@@ -102,7 +104,7 @@ class YutoKun():
 	@helpers.log_start
 	async def start(self):
 		try:
-			self._chat_history_file = open("./logs/message_history", "a", encoding="utf-8")
+			self._message_history_file = open("./logs/message_history.log", "a", encoding="utf-8")
 		except Exception as e:
 			self._logger.error(f"Failed to open chat history file: {e}")
 	
@@ -147,11 +149,9 @@ class YutoKun():
 		self._entire_history.append(data)
 
 		if source == "voice_recorder":
-			self._logger.debug("Processing voice_recorder context...")
 			await self._process_voice_recorder_input(data)
 
 		elif source == "screen_capture":
-			self._logger.debug("Processing screen_capture context...")
 			await self._process_screen_capture_input(data)
 
 	##########################################################################################
@@ -189,13 +189,6 @@ class YutoKun():
 	async def _trigger_response(self, message=None, run_command=None, wait_till_done_speaking=False):
 		self._time_since_last_response = 0
 
-		if self._is_running_command is True or self._is_speaking is True:
-			if wait_till_done_speaking is True:
-				await self._check_waiting_for_done_speaking()
-			else:
-				self._logger.info(f"Tried to trigger a response, but Yuto-Kun is speaking or running a command!")
-				return None
-		
 		if run_command is not None:
 			self._logger.info(f"Running command: {run_command.__name__}")
 			self._is_running_command = True
@@ -204,6 +197,14 @@ class YutoKun():
 			await self._check_waiting_for_done_speaking()
 
 			self._is_running_command = False
+
+		if self._is_running_command is True or self._is_speaking is True:
+			if wait_till_done_speaking is True:
+				await self._check_waiting_for_done_speaking()
+			else:
+				self._logger.info(f"Tried to trigger a response, but Yuto-Kun is speaking or running a command!")
+				return None
+
 
 		self._is_speaking = True
 		self._logger.info(f"Sending Message:\n{message}")
@@ -264,13 +265,13 @@ class YutoKun():
 			helpers.fire_and_forget(self._animate_vtuber, emotes)
 
 				# Check for commands in the response text
-			if "[COMMAND: DESCRIBE_SCREEN]" in text_response:
+			if "[COMMAND_DESCRIBE_SCREEN]" in text_response:
 				#text_response = text_response.replace("[COMMAND: DESCRIBE_SCREEN]", "").strip()
-				helpers.fire_and_forget(self._trigger_response, run_command=self.describe_screen)
+				helpers.fire_and_forget(self._trigger_response, run_command=self.describe_screen, wait_till_done_speaking=True)
 
-			if "[COMMAND: GET_HOVERED_OBJECT]" in text_response:
+			if "[COMMAND_GET_HOVERED_OBJECT]" in text_response:
 				#text_response = text_response.replace("[COMMAND: DESCRIBE_SCREEN]", "").strip()
-				helpers.fire_and_forget(self._trigger_response, run_command=self.get_hovered_object)
+				helpers.fire_and_forget(self._trigger_response, run_command=self.get_hovered_object, wait_till_done_speaking=True)
 
 		return text_response
 
@@ -284,7 +285,6 @@ class YutoKun():
 			return
 
 		new_chat = "Twilli:" + data["content"]
-
 
 		timer = helpers.get_timer()
 		async with asyncio.TaskGroup() as tg:
@@ -340,20 +340,17 @@ class YutoKun():
 		if will_respond is True:
 			message = self._create_message(new_chat, "CHAT", memories, facts_to_send)
 			response = await self._trigger_response(message)
-			response = response.strip()
 
 				# Append our chat, then Yuto's chat
-			self._message_history.append(new_chat)
-			self._message_history_file.write(new_chat + "\n")
+			self._save_message(new_chat)
 
 			if response is not None:
-				self._message_history.append("Yuto-kun: " + response)
-				self._message_history_file.write("Yuto-kun: " + response + "\n")
+				response = response.strip()
+				self._save_message("Yuto-kun: " + response)
 				self._logger.info(f"Yuto-kun: {response}")
 
 		else: # Just append our chat
-			self._message_history.append(new_chat)
-			self._message_history_file.write(new_chat + "\n")
+			self._save_message(new_chat)
 
 	##########################################################################################
 	# Process screen_capture events
@@ -362,7 +359,6 @@ class YutoKun():
 		timer = helpers.get_timer()
 
 			# Classify event noteworthiness
-		self._logger.debug(f"Classifying event!")
 		classify_task = asyncio.create_task(
 			self._gemini.aio.models.generate_content(
 				model='gemini-2.0-flash',
@@ -371,8 +367,10 @@ class YutoKun():
 			)
 		)
 			# Embed new event description and check similarity
-		new_embedding = await self._text_analysis.embed(data["content"])
-		is_similar = await self._is_event_too_similar(new_embedding)
+		new_embedding = await self._text_analysis.embed(data["metadata"]["event_summary"])
+
+		self._logger.debug(f"Checking event for similarity: {data['content']}\nSummary: {data['metadata']['event_summary']}")
+		is_similar = self._is_event_too_similar(new_embedding)
 
 		response = await classify_task
 		rating = int(response.text)
@@ -380,44 +378,55 @@ class YutoKun():
 		self._logger.debug(f"Event rated as: {rating}")
 		self._logger.debug(f"Time took to classify: {timer.get_time_elapsed()}")
 
-			# Create new event
-		new_event = {"timestamp": data["timestamp"], 
-			   		 "description": data["content"],
-					 "embedding": new_embedding,
-					 "noteworthiness": rating}
-		
-		self._event_list.append(new_event)
+		if rating >= self.EVENT_RECORD_THRESHOLD: # Append to message history without subtracting RATING
+			self._save_message(self._save_message("[EVENT] " + data["metadata"]["event_summary"]))
 
+			# Create new event
 		if is_similar is True:
 			self._logger.debug(f"Similar event occured! Subtracting worthiness rating")
 			rating -= 1
+				# Put a blank event so that the similar events can roll out of the deque
+			new_event = {"timestamp": data["timestamp"], 
+			"description": None,
+			"event_summary": None,
+			"embedding": None,
+			"noteworthiness": None}
 
-		self._message_history.append("[EVENT] " + data["content"])
-		self._message_history_file.write("EVENT: " + data["content"] + "\n")
+			self._event_history.append(new_event)
+			
+		else: 
+			new_event = {"timestamp": data["timestamp"], 
+			"description": data["content"],
+			"event_summary": data["metadata"]["event_summary"],
+			"embedding": new_embedding,
+			"noteworthiness": rating}
+			
+			self._event_history.append(new_event)
 
 		memories = []
-		if rating >= 4:
-			facts_to_send = await self._get_relevant_facts(data["content"])
+		if rating >= self.EVENT_REACT_THRESHOLD:
+			facts_to_send = await self._get_relevant_facts(data["metadata"]["event_summary"])
 					
-			message = self._create_message(data["content"], "EVENT", memories, facts_to_send)
+			message = self._create_message(data["metadata"]["event_summary"], "EVENT", memories, facts_to_send)
 			response = await self._trigger_response(message)
-			response = response.strip()
 
 			if response is not None:
-				self._message_history.append("Yuto-kun: " + response)
-				self._message_history_file.write("Yuto-kun: " + response + "\n")
+				response = response.strip()
+				self._save_message("Yuto-kun: " + response)
 				self._logger.info(f"Yuto-kun: {response}")
+		
+
 
 	##########################################################################################
 	# Sets is_speaking while speech_to_text is playing
 	##########################################################################################
 	async def _await_speech_to_text(self):
-		self._logger.info("Yuto-kun is speaking!")
+		print("Yuto-kun is speaking!")
 		self._is_speaking = True
 		
 		await self._speech_synthesizer.wait_till_done_speaking()
 
-		self._logger.info("Yuto-kun stopped speaking!")
+		print("Yuto-kun stopped speaking!")
 		self._is_speaking = False
 
 		self._time_since_last_response = 0
@@ -443,9 +452,10 @@ class YutoKun():
 			message = self._create_message(event_text, "EVENT", memories, facts_to_send)
 			response = await self._trigger_response(message)
 
-			self._message_history.append("[EVENT] " + event_text)
+			self._save_message("[EVENT] " + event_text)
+
 			if response is not None:
-				self._message_history.append("Yuto-kun: " + response)
+				self._save_message("Yuto-kun: " + response)
 				self._logger.info(f"Yuto-kun: {response}")
 		else:
 			return
@@ -455,7 +465,7 @@ class YutoKun():
 	##########################################################################################
 	async def _get_relevant_facts(self, message_text):
 		prefixed_message_history = ["Twilli: Hey Yuto-kun!", "Yuto-kun: Hi Twilli!"]
-		prefixed_message_history += list(self._message_history[-10:]) # Prefix message history to help corefrence resolution
+		prefixed_message_history += list(self._message_history)[-10:] # Prefix message history to help coreference resolution
 
 		query_text = await self._text_analysis.resolve_corefs(prefixed_message_history, message_text)
 		facts = await self._vector_database.query_fact(query_text)
@@ -463,7 +473,7 @@ class YutoKun():
 		facts_to_send = []
 		for fact in facts:
 			if fact["score"] > self.FACT_SIMILARITY_THRESHOLD:
-				facts_to_send.append(fact["fact"])
+				facts_to_send.append(fact["text"])
 		
 		return facts_to_send
 	
@@ -474,15 +484,67 @@ class YutoKun():
 		pass
 
 	##########################################################################################
-	# Check if an event is simiolar to the past 20 events
+	# Saves message to the histories
 	##########################################################################################
-	def _is_event_too_similar(self, new_embedding):
-		for event in self._event_list:
-			similarity_score = cosine_similarity([event["embedding"]], [new_embedding])[0][0]
+	def _save_message(self, message):
+		self._message_history.append(message)
+		self._entire_message_history.append(message)
+		self._message_history_file.write(message + "\n")
+		
+	##########################################################################################
+	# Check if an event is simiolar to the rest of the events with cosine similarity
+	#   - https://en.wikipedia.org/wiki/Cosine_similarity
+	#   - It gets the angle between two vectors, which is basically finding out how
+	#   close they are
+	#   - We stack the vectors into a matrix for fasterness
+	##########################################################################################
+	def _is_event_too_similar(self, new_vector):
+		vector_list = []
+		indices_list = []
 
-			if similarity_score >= self.EVENT_SIMILARITY_THRESHOLD:
-				return True
+		for idx, event in enumerate(self._event_history):
+			if event["embedding"] is not None:
+				vector_list.append(event["embedding"])
+				indices_list.append(idx)
 
+		if vector_list == []:
+			return False
+
+		vector_matrix = torch.stack(vector_list)
+		
+		# Gemini says this is done automatically but it's good practice
+		vector_matrix = vector_matrix.float()
+		new_vector = new_vector.float()
+
+		dot_products = torch.matmul(vector_matrix, new_vector)
+		new_vector_norm = torch.linalg.norm(new_vector)
+		vector_norms = torch.linalg.norm(vector_matrix, dim=1)  # Normalizes along rows
+
+		# Replace 0 vectors with small number
+		vector_norms = torch.where(vector_norms == 0, torch.tensor(1e-8, 
+															 dtype=torch.float32,
+															 device=vector_norms.device), vector_norms)
+			
+		if new_vector_norm == 0:  # If the embedding's magnitude is 0, then the similarity is 0 lol
+			return False
+		
+		similarity_scores = (dot_products / (vector_norms * new_vector_norm)).tolist()
+		similar_events = []
+
+		for idx, score in enumerate(similarity_scores):
+			if score > self.EVENT_SIMILARITY_THRESHOLD:
+				similar_events.append({
+					"description": self._event_history[indices_list[idx]]["description"],
+					"event_summary": self._event_history[indices_list[idx]]["event_summary"],
+					"score": score
+				})
+
+		for event in similar_events:
+			self._logger.debug(f"Similar event found: {event['event_summary']}\nSimilarity Score: {event['score']}")
+
+		if len(similar_events) > 0:
+			return True
+		
 		return False
 	
 	##########################################################################################

@@ -28,7 +28,7 @@ class VectorDatabase:
 		self.memories_namespace = memories_namespace
 
 		self._text_analysis = TextAnalysis()
-		self._logger = helpers.init_logger(__name__, debug_level="INFO")
+		self._logger = helpers.init_logger(__name__, self.__class__.__name__)
 
 	##########################################################################################
 	# Initializes
@@ -129,7 +129,7 @@ class VectorDatabase:
 		facts = []
 		for match in response["matches"]:
 			fact = {"text": match["metadata"]["text"], 
-		            "score": match["score"], 
+					"score": match["score"], 
 					"categories": match["metadata"]["categories"]}
 
 			if "addendum" in match["metadata"]:

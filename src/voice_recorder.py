@@ -37,7 +37,7 @@ class VoiceActivatedRecorder:
 		
 		self._is_talking = False
 
-		self._logger = helpers.init_logger(__name__)
+		self._logger = helpers.init_logger(__name__, self.__class__.__name__)
 
 	##########################################################################################
 	# Starts the audio input stream

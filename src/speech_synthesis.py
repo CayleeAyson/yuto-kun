@@ -38,7 +38,7 @@ class SpeechSynthesizer:
 		audio_config = speechsdk.audio.AudioOutputConfig(stream=push_stream)
 		self._synthesizer = speechsdk.SpeechSynthesizer(speech_config=self.speech_config, audio_config=audio_config)
 		
-		self._logger = helpers.init_logger(__name__)
+		self._logger = helpers.init_logger(__name__, self.__class__.__name__)
 
 	##########################################################################################
 	# Audio Output Callback

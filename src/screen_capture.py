@@ -49,7 +49,7 @@ class ScreenCapture():
 		self._frame_buffer = deque(maxlen=self._event_duration * self._capture_fps)
 		self._frame_buffer_lock = asyncio.Lock()
 
-		self._logger = helpers.init_logger(__name__, log_to_file=True)
+		self._logger = helpers.init_logger(__name__, self.__class__.__name__)
 
 			# Disable debug and info logging from libraries
 		logging.getLogger("dxcam").setLevel(logging.WARNING)
@@ -66,8 +66,9 @@ class ScreenCapture():
 		self._gemini = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
 
 			# Give describe screen callback
-		YutoKun.get_instance().describe_screen = self.describe_screen
-		YutoKun.get_instance().get_hovered_object = self.get_hovered_object
+		if __name__ != "__main__":
+			YutoKun.get_instance().describe_screen = self.describe_screen
+			YutoKun.get_instance().get_hovered_object = self.get_hovered_object
 
 	##########################################################################################
 	# Run coroutines
@@ -170,7 +171,7 @@ class ScreenCapture():
 
 		start_time = loop.time()
 		try: # Summarize the event
-			response = await self._gemini.aio.models.generate_content(
+			summary_response = await self._gemini.aio.models.generate_content(
 					model="gemini-2.0-flash",
 					contents=description,
 					config=types.GenerateContentConfig(
@@ -183,8 +184,8 @@ class ScreenCapture():
 			raise
 		self._logger.debug(f"Time took to summarize event description: {loop.time() - start_time}")
 		
-		summary = response.text
-		summary = description.replace("\n", " ").strip()
+		summary = summary_response.text
+		summary = summary.replace("\n", " ").strip()
 
 		self._logger.debug(f"Summarized event: {summary}")
 

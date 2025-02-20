@@ -29,7 +29,7 @@ class VTubeClient:
         self._auth_token = None
         self._current_expression = None
         
-        self._logger = helpers.init_logger(__name__)
+        self._logger = helpers.init_logger(__name__, self.__class__.__name__)
 
     # Define expression states here:
     ##########################################################################################
