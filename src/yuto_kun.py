@@ -56,18 +56,21 @@ class YutoKun():
 		self._message_history = deque(maxlen=100) # Context window of recent events and chats
 		self._message_history_lock = asyncio.Lock()
 		self._entire_message_history = [] # History of all the messages sent to Yuto (events and chats)
+		self._entire_message_history_lock = asyncio.Lock()
 		
 		self._event_history = deque(maxlen=20) # A history of events. Used to compare similar events
 		self._event_history_lock = asyncio.Lock()
 
 			# Thresholds
-		self.FACT_SIMILARITY_THRESHOLD = 0.65
-		self.EVENT_SIMILARITY_THRESHOLD = 0.65
+		self.FACT_SIMILARITY_THRESHOLD = 0.60
+		self.EVENT_SIMILARITY_THRESHOLD = 0.60
 
 		self.IDLE_TIME_LIMIT = 30
+		self.MEMORY_SAVE_TIME = 300 # 5 minutes
 
-		self.EVENT_RECORD_THRESHOLD = 3
-		self.EVENT_REACT_THRESHOLD = 3
+		self.EVENT_RECORD_THRESHOLD = 3 # Record to message history
+		self.EVENT_REACT_THRESHOLD = 3  # React to event
+		self.EVENT_MEMORY_THRESHOLD = 5 # Threshold to save to memory
 
 			# Yuto's state
 		self._is_speaking = False
@@ -119,14 +122,18 @@ class YutoKun():
 		async with asyncio.TaskGroup() as tg:
 			tg.create_task(helpers.run_periodically(self._check_idle_response, 5.0, 5.0))
 
+			await asyncio.sleep(self.MEMORY_SAVE_TIME)
+			tg.create_task(helpers.run_periodically(self._save_to_memories, self.MEMORY_SAVE_TIME))
+
 	##########################################################################################
 	# Stops all the modules
 	##########################################################################################
 	@helpers.log_stop
 	async def stop(self):
-		async with asyncio.TaskGroup() as tg:
-			tg.create_task(self._vtube_client.authenticate_and_connect())
-			tg.create_task(self._vector_database.stop())
+		self._message_history_file.close()
+		await self._save_to_memories()
+		await self._vtube_client.close_web_socket()
+		await self._vector_database.stop()
 
 	##########################################################################################
 	# Gives Yuto context information.
@@ -204,7 +211,6 @@ class YutoKun():
 			else:
 				self._logger.info(f"Tried to trigger a response, but Yuto-Kun is speaking or running a command!")
 				return None
-
 
 		self._is_speaking = True
 		self._logger.info(f"Sending Message:\n{message}")
@@ -284,13 +290,13 @@ class YutoKun():
 			#SpeechSynthesizer.stop_audio()
 			return
 
-		new_chat = "Twilli:" + data["content"]
+		new_chat = "Twilli: " + data["content"]
 
 		timer = helpers.get_timer()
 		async with asyncio.TaskGroup() as tg:
-			fact_task = tg.create_task(self._get_relevant_facts(data["content"]))
+			fact_task = tg.create_task(self._get_relevant_facts(new_chat))
 			target_task = tg.create_task(self._gemini.aio.models.generate_content(
-				model='gemini-2.0-flash',
+				model='gemini-2.0-flash-lite-preview-02-05',
 				contents=list(self._message_history) + [new_chat],
 				config=types.GenerateContentConfig(system_instruction=prompts.SPEAKING_TARGET))	
 				)
@@ -342,15 +348,15 @@ class YutoKun():
 			response = await self._trigger_response(message)
 
 				# Append our chat, then Yuto's chat
-			self._save_message(new_chat)
+			await self._save_message(new_chat, data["timestamp"])
 
 			if response is not None:
 				response = response.strip()
-				self._save_message("Yuto-kun: " + response)
+				await self._save_message("Yuto-kun: " + response, data["timestamp"])
 				self._logger.info(f"Yuto-kun: {response}")
 
 		else: # Just append our chat
-			self._save_message(new_chat)
+			await self._save_message(new_chat, data["timestamp"])
 
 	##########################################################################################
 	# Process screen_capture events
@@ -379,7 +385,7 @@ class YutoKun():
 		self._logger.debug(f"Time took to classify: {timer.get_time_elapsed()}")
 
 		if rating >= self.EVENT_RECORD_THRESHOLD: # Append to message history without subtracting RATING
-			self._save_message(self._save_message("[EVENT] " + data["metadata"]["event_summary"]))
+			await self._save_message("[EVENT] " + data["metadata"]["event_summary"], data["timestamp"], rating)
 
 			# Create new event
 		if is_similar is True:
@@ -412,10 +418,12 @@ class YutoKun():
 
 			if response is not None:
 				response = response.strip()
-				self._save_message("Yuto-kun: " + response)
+				await self._save_message("Yuto-kun: " + response, data["timestamp"])
 				self._logger.info(f"Yuto-kun: {response}")
-		
 
+	##########################################################################################
+	# Process voice_recorder input
+	##########################################################################################
 
 	##########################################################################################
 	# Sets is_speaking while speech_to_text is playing
@@ -446,19 +454,23 @@ class YutoKun():
 		if self._time_since_last_response > self.IDLE_TIME_LIMIT:
 			self._logger.info("Triggering Idle Response!")
 			event_text = f"Nothing has happened for {self._time_since_last_response} seconds."
-			memories = []
-			facts_to_send = await self._get_relevant_facts(event_text)
 
-			message = self._create_message(event_text, "EVENT", memories, facts_to_send)
+			message = self._create_message(event_text, "EVENT")
 			response = await self._trigger_response(message)
 
-			self._save_message("[EVENT] " + event_text)
+			await self._save_message("[EVENT] " + event_text, timestamp=helpers.get_timestamp(), noteworthiness=2)
 
 			if response is not None:
-				self._save_message("Yuto-kun: " + response)
+				await self._save_message("Yuto-kun: " + response, timestamp=helpers.get_timestamp())
 				self._logger.info(f"Yuto-kun: {response}")
 		else:
 			return
+	
+	##########################################################################################
+	# Animate the VTuber based on the emotes from a response
+	##########################################################################################
+	async def _animate_vtuber(self, emotes):		
+		pass
 
 	##########################################################################################
 	# Gets relevant facts
@@ -486,11 +498,51 @@ class YutoKun():
 	##########################################################################################
 	# Saves message to the histories
 	##########################################################################################
-	def _save_message(self, message):
-		self._message_history.append(message)
-		self._entire_message_history.append(message)
-		self._message_history_file.write(message + "\n")
+	async def _save_message(self, message, timestamp, noteworthiness=None):
+		async with self._entire_message_history_lock:	
+			self._message_history.append(message)
+			self._entire_message_history.append({"message": message, "timestamp": timestamp, "noteworthiness": noteworthiness})
+			self._message_history_file.write(timestamp + ": " + message + "\n")
+
+	##########################################################################################
+	# Saves message to the histories
+	##########################################################################################
+	async def _save_to_memories(self):
+		if len(self._message_history) == 0:
+			self._logger.info(f"[TRIED TO SAVE MEMORIES BUT NO MESSAGES TO SAVE]")
+			return
 		
+		async with self._entire_message_history_lock:
+			message_to_summarize = []
+			big_events = []
+
+			for message in self._entire_message_history:
+				message_to_summarize.append(message["timestamp"] + ": " + message["message"])
+				
+				if message["message"].startswith("[EVENT]") and message["noteworthiness"] >= self.EVENT_MEMORY_THRESHOLD:
+					big_events.append(message)
+
+			self._logger.info(f"[SUMMARIZING MEMORIES]")
+			response = await self._gemini.aio.models.generate_content(
+				model='gemini-2.0-flash',
+				contents=message_to_summarize,
+				config=types.GenerateContentConfig(system_instruction=prompts.MEMORY_SUMMARIZER,
+									   			   temperature=0.0)
+			)
+			self._logger.info(f"Memory Summary: {response.text}")
+
+			memories_to_upsert = []
+			memory = await self._vector_database.create_memory(response.text, self._entire_message_history[0]["timestamp"])
+			memories_to_upsert.append(memory)
+
+			for event in big_events:
+				memory = await self._vector_database.create_memory(event["message"], event["timestamp"])
+				self._logger.info(f"[BIG EVENT RECORDED]: {event['message']}")
+				memories_to_upsert.append(memory)
+
+			await self._vector_database.upsert(memories_to_upsert, self._vector_database.memories_namespace)
+			self._entire_message_history.clear()
+
 	##########################################################################################
 	# Check if an event is simiolar to the rest of the events with cosine similarity
 	#   - https://en.wikipedia.org/wiki/Cosine_similarity
@@ -546,12 +598,6 @@ class YutoKun():
 			return True
 		
 		return False
-	
-	##########################################################################################
-	# Animate the VTuber based on the emotes from a response
-	##########################################################################################
-	async def _animate_vtuber(self, emotes):		
-		pass
 
 ##########################################################################################
 # Main test driver

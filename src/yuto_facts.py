@@ -146,7 +146,6 @@ facts_data = [
 		"text": "Twilli's favorite color is aqua.",
 		"categories": ["twilli", "persona"]
 	},
-
 	{ 
 		"text": "Twilli spends most of her free time working on Yuto-kun. She has been fixated on upgrading and fixing Yuto-kun",
 		"categories": ["twilli", "lore", "hobby", "programming"]

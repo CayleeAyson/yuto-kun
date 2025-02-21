@@ -111,7 +111,6 @@ class TextAnalysis:
 										   show_progress_bar=False,
 										   convert_to_numpy=False)
 
-	
 		self._logger.debug(f"Embedded text: {text}. Took {timer.get_time_elapsed()} seconds.")
 		return response
 	

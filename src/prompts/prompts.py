@@ -136,7 +136,7 @@ YUTO_KUN = f"""\
 	**Available Emotes:**
 	`happy`, `shy`, `surprised`, `sad`, `angry`, `excited`, `blush`, `wink`, `neutral`, `laugh`, `thinking`
 
-	**Example Interactions (Adding Function Call Examples):**
+	**Example Interactions:**
 
 	**[EVENT] Twilli just got a headshot in Valorant!**
 	**Example Response:** Whoa! [EMOTE: surprised] Nice shot, Twilli! Let me play! Upgrade me so I can make those shots too! [EMOTE: excited]
@@ -190,6 +190,19 @@ EVENT_DESCRIBER = f"""\
 EVENT_SUMMARIZER = f"""\
     Summarize the following event description in approximately one sentence. Focus on the most important details.
 """
+
+MEMORY_SUMMARIZER = f"""\
+You are an expert summarizer of *interleaved, chronological* chat logs and computer events *that include timestamps*. 
+Your goal is to provide a clear and informative single-paragraph summary that integrates both the chat conversations and the relevant computer events as they occurred *in a single, 
+interleaved chronological stream, as indicated by the timestamps*. 
+Pay very close attention to the *sequential order and timestamps* of messages and events within this stream. 
+Identify the key topics discussed in the chat, any decisions made, and the overall purpose of the conversation.
+Critically, weave in the relevant event descriptions in a way that reflects their interleaved chronological position and *timestamp* within the stream,
+showing how events relate to the ongoing conversation in time, *paying attention to the time intervals between them*. 
+The summary should be easily understandable even without reading the original interleaved chat log and event data. 
+Focus on creating a coherent narrative of what happened, considering both communication and actions as they unfolded sequentially together *in time, as marked by the timestamps*.
+"""
+
 ##########################################################################################
 # Classifies text descriptions on a noteworthiness scale
 ##########################################################################################
@@ -293,6 +306,9 @@ Be as detailed as you can in your description.
 [Screenshot Attached]
 """
 
+##########################################################################################
+# Gets the object that the mouse is hovering over
+##########################################################################################
 GET_HOVERED_OBJECT = f"""\
     You are an AI vision assistant designed to analyze images and identify objects within them.
     The user will provide a screenshot containing a cursor marker that marks a specific point of interest. 

@@ -27,6 +27,8 @@ class VectorDatabase:
 		self.facts_namespace = facts_namespace
 		self.memories_namespace = memories_namespace
 
+		self._current_memory_id = 0
+	
 		self._text_analysis = TextAnalysis()
 		self._logger = helpers.init_logger(__name__, self.__class__.__name__)
 
@@ -99,7 +101,7 @@ class VectorDatabase:
 		if "explicate" in fact_data:
 			metadata["explicate"] = fact_data["explicate"]
 
-		fact_vector = {"id": fact_data["id"], 
+		fact_vector = {"id": f"fact_{fact_data['id']}", 
 					   "values": embedding,
 					   "metadata": metadata}
 		
@@ -107,9 +109,19 @@ class VectorDatabase:
 
 	##########################################################################################
 	# Creates a memory
+	#  -
 	##########################################################################################
-	async def create_memory(self):
-		pass
+	async def create_memory(self, memory_text, timestamp):
+		self._logger.info(f"Creating memory: {self._current_memory_id}")
+
+		embedding = await self._text_analysis.embed(timestamp + ": " + memory_text)
+		memory_vector = {"id": f"memory_{self._current_memory_id}",
+						 "values": embedding,
+						 "metadata": {"text": memory_text, 
+									  "timestamp": timestamp}}
+		self._current_memory_id += 1
+
+		return memory_vector
 	
 	##########################################################################################
 	# Takes in a query, reformats it in a way to produce good results
@@ -159,6 +171,7 @@ class VectorDatabase:
 		fact_vectors = await asyncio.gather(*tasks)
 		
 		await self.upsert(fact_vectors, self.facts_namespace)
+
 
 ##########################################################################################
 # Test functions

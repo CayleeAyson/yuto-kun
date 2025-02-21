@@ -171,13 +171,11 @@ class VoiceActivatedRecorder:
 					# Break out of main loop on interrupt
 				except KeyboardInterrupt:
 					self._logger.info("Stopping transcription.")
-					return
+					raise e
 
 				except asyncio.CancelledError as e: 
-					self._logger.error(f"Stream cancelled (asyncio.CancelledError): {e}") 
-					self._logger.error(f"CancelledError Details: {e}")
-					await asyncio.sleep(1)
-					break
+					self._logger.info("Stopping transcription.")
+					raise e
 
 				except Exception as e:
 					self._logger.error(f"An error occurred during streaming: Type: {type(e)}, Error: {e}")

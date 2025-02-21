@@ -9,6 +9,8 @@ from text_analysis import TextAnalysis
 import logging
 import logging.config
 
+import signal
+
 import helpers
 import sys
 
@@ -65,7 +67,7 @@ def configure_logging():
 
 	logger.info("\n\n\n\n ************* [ STARTING APPLICATION ] *************")
 	return logger
-
+	
 ##########################################################################################
 # Main entry point of entire application
 ##########################################################################################
@@ -78,6 +80,8 @@ async def main():
 	voice_recorder = VoiceActivatedRecorder()
 	text_analysis = TextAnalysis()
 
+	loop = asyncio.get_running_loop()
+
 		# Start up all the modules
 	logger.info("[STARTING ALL MODULES]")
 	try:        
@@ -86,7 +90,7 @@ async def main():
 			tg.create_task(text_analysis.start())
 			tg.create_task(screen_capture.start())
 			tg.create_task(voice_recorder.start())
-			
+
 	except* Exception as egroup:
 		for exc in helpers.extract_exceptions(egroup):
 			logger.error(f"Caught exception on program start: {exc}")
@@ -100,25 +104,34 @@ async def main():
 			tg.create_task(yuto_kun.run())
 			tg.create_task(screen_capture.run())
 			tg.create_task(voice_recorder.run())
+	except asyncio.CancelledError:
+		logger.info("Main task cancelled (unlikely).")
 
-	except* Exception as egroup:
-		for exc in helpers.extract_exceptions(egroup):
-			logger.error(f"Caught exception on main program loop: {exc}")
-	logger.info("[EXITED MAIN LOOP]")
+	finally:
+		logger.info("[STOPPING MODULES]")
+		current_task = asyncio.current_task()
+		all_tasks = asyncio.all_tasks()
+		tasks_to_cancel = [task for task in all_tasks if task is not current_task]
 
-		# Stop all the modules
-	logger.info("[STOPPING ALL MODULES]")
-	try:
-		async with asyncio.TaskGroup() as tg:
-			tg.create_task(yuto_kun.stop())
-			tg.create_task(text_analysis.stop())
-			tg.create_task(screen_capture.stop())
-			tg.create_task(voice_recorder.stop())
+		logger.info(f"Cancelling {len(tasks_to_cancel)} tasks...")
+		for task in tasks_to_cancel:
+			task.cancel()
 
-	except* Exception as egroup:
-		for exc in helpers.extract_exceptions(egroup):
-			logger.error(f"Caught exception on program end: {exc}")
+		results = await asyncio.gather(*tasks_to_cancel, return_exceptions=True)
+
+		for task, result in zip(tasks_to_cancel, results):
+			if isinstance(result, asyncio.CancelledError):
+				logger.info(f"Task {task.get_name()} cancelled successfully.")
+			elif isinstance(result, Exception):
+				logger.info(f"Task {task.get_name()} raised an exception during cancellation: {result}")
+
+		await text_analysis.stop()
+		await screen_capture.stop()
+		await voice_recorder.stop()
+		await yuto_kun.stop()
+
 	logger.info("[STOPPED ALL MODULES]")
+
 
 if __name__ == "__main__":
 	asyncio.run(main())
