@@ -8,13 +8,11 @@ from text_analysis import TextAnalysis
 
 import logging
 import logging.config
-
-import signal
-
 import helpers
 import sys
 
 from datetime import date
+import os
 
 original_stdout_write = sys.stdout.write
 original_stderr_write = sys.stderr.write
@@ -46,7 +44,8 @@ def configure_logging():
 
 		# Set up logging to file
 	today = date.today().strftime("%m-%d-%Y")
-	file_handler = logging.FileHandler(f"./logs/{today}-yuto.log")
+	os.makedirs(f"./logs/{today}", exist_ok=True)
+	file_handler = logging.FileHandler(f"./logs/{today}/{today}-yuto.log")
 	file_handler.setLevel(logging.DEBUG)
 	file_handler.setFormatter(log_format)
 	logger.addHandler(file_handler)

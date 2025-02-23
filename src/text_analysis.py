@@ -8,6 +8,9 @@ from sentence_transformers import SentenceTransformer
 import spacy
 import logging
 
+import dateparser
+from datetime import datetime, timezone, timedelta
+import dateutil
 from torch import Tensor
 from datasets.utils.logging import disable_progress_bar
 disable_progress_bar()
@@ -117,6 +120,7 @@ class TextAnalysis:
 	##########################################################################################
 	# Replaces pronouns with their respective nouns
 	# Sentence is a chat message, usually prefixed with a speaker
+	# TODO: Add coreferencing multi-word nouns, it'll help with retrieval
 	##########################################################################################
 	async def resolve_corefs(self, context:list[str], sentence, detailed_debug=False):
 		if self._started is False:
@@ -264,7 +268,7 @@ class TextAnalysis:
 						text_tokens[verb_index] = "does"
 
 					if detailed_debug is True:
-						self._logger.debug(f"Auxiliary Verb='{verb_token_to_conjugate.text}'") 
+						self._logger.debug(f"Auxiliary Verb={text_tokens[verb_index]}")
 						self._logger.debug(f"Conjugated verb='{text_tokens[verb_index]}'") 
 
 		reformed_sentence = " ".join(text_tokens)
@@ -291,13 +295,187 @@ class TextAnalysis:
 		return None # No auxiliary verb found in this branch
 	
 	##########################################################################################
-	# Turns a list of text tokens to a string
+	# Infer the date from a sentence and extract it
+	#   return: the date phrase
+	##########################################################################################	
+	async def extract_date_phrase(self, sentence:str) -> str:
+		if self._started is False:
+			self._logger.error("TextAnalysis not started!")
+
+		doc = await asyncio.to_thread(self._nlp, sentence)
+
+		date_entities = [ent.text for ent in doc.ents if ent.label_ in ["DATE", "TIME", "DATE_TIME"]]
+		
+		if date_entities:
+			date_phrase = " ".join(date_entities) # Combine extracted entities into a phrase (if multiple)
+			self._logger.debug(f"NER Extracted Datetime Phrase: '{date_phrase}'") # Debugging output
+			return date_phrase
+		else:
+			return None
+
 	##########################################################################################
-	async def list_of_tokens_to_string(self, text_tokens:list[str]) -> str:
-		return " ".join(text_tokens)
+	# Infer the date from a phrase and extract it
+	#   return: the datetime object of the date
+	##########################################################################################
+	async def infer_date(self, date_phrase:str, detailed_debug=True) -> datetime:
+		if self._started is False:
+			self._logger.error("TextAnalysis not started!")
+			return
+		
+		reference_time = datetime.now(timezone.utc)
+		parsed_date = dateparser.parse(date_phrase, settings={'RELATIVE_BASE': reference_time})
+		if parsed_date:
+			return parsed_date
+		
+			 # Further split the date phrase into tokens and try to parse it
+			 # For things like "this week Tuesday"
+		else:
+			if date_phrase.lower() in ["this morning", "this afternoon", "this evening"]: # Return today's date
+				return reference_time.replace(hour=0, minute=0, second=0)
+				
+			doc = await asyncio.to_thread(self._nlp, date_phrase)
+			entities = [ent.text for ent in doc.ents]
+
+				# Loops through the entities, and if it contains "this", "next", or "last" followed by a day of the week,
+				# it modifies the entity to be "this week" or "next week" or "last week" and adds the day of the week as a separate entity
+			for entity in entities:
+				if any(op in entity.lower() for op in ["this", "next", "last"]):
+					days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+					months = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
+					tokens = entity.lower().split()
+					
+					for i, token in enumerate(tokens[:-1]):
+							# If the entity contains a day of the week, modify the entity to be "this week" or "next week" or "last week"
+						if token in ["this", "next", "last"] and tokens[i+1].lower() in days:
+							modified_phrase = f"{token} week"
+							entities[entities.index(entity)] = modified_phrase
+							entities.append(tokens[i+1])
+							
+						# If the entity contains a month, modify the entity to be "this year" or "next year" or "last year"
+						if token in ["this", "next", "last"] and tokens[i+1].lower() in months:
+							modified_phrase = f"{token} year"
+							entities[entities.index(entity)] = modified_phrase
+							entities.append(tokens[i+1])
+
+			#if detailed_debug is True:
+			#	for token in doc:
+			#		self._logger.debug(f"Token: {token} - POS: {token.pos_} - DEP: {token.dep_} - HEAD: {token.head.text}")
+			#	for ent in doc.ents:
+			#		self._logger.debug(f"Text: {ent.text} -> Label: {ent.label_}")
+
+				# Run the date parser again on each seperated entity
+			result_date = reference_time.replace(hour=0, minute=0, second=0)
+			if len(entities) > 1:
+				week_modifier = 0
+				for ent in entities:
+					async with asyncio.TaskGroup() as tg:
+						date_task = tg.create_task(self.infer_date(ent))
+						date_granularity = tg.create_task(self.infer_date_granularity(ent))
+	 
+					date_candidate = await date_task
+					granularity = await date_granularity
+
+					if detailed_debug is True:
+						self._logger.debug(f"Entity: {ent} - Date: {date_candidate} - Granularity: {granularity}")
+
+					if date_candidate is not None:
+						if granularity == "year":
+							result_date = result_date.replace(year=date_candidate.year)
+						elif granularity == "month":
+							result_date = result_date.replace(month=date_candidate.month)
+						elif granularity == "week":
+							week_modifier = date_candidate.isocalendar()[1] - reference_time.isocalendar()[1]
+						elif granularity == "day":
+							result_date = result_date.replace(day=date_candidate.day)
+						elif granularity == "hour":
+							result_date = result_date.replace(hour=date_candidate.hour)
+						else:
+							self._logger.warning(f"Could not infer granularity for date '{date_candidate}'")
+							continue
+
+				if result_date is not None:
+					self._logger.debug(f"week_modifier: {week_modifier}")
+					result_date = result_date + timedelta(days=7*week_modifier)
+
+			if result_date != reference_time.replace(hour=0, minute=0, second=0):
+				return result_date
+			else:
+				return None
+				
+	##########################################################################################
+	# Infer the granularity of a date from a sentence
+	#   return: the granularity of the date (year, month, week, day, hour)
+	##########################################################################################	
+	async def infer_date_granularity(self, sentence:str) -> str:
+		granularity_keywords = {
+			"year":  ["year", "year's", "2025"],
+			"month": ["month", "month's", 
+			 		  "january", "february", "march", "april", "may", "june", "july", 
+					  "august", "september", "october", "november", "december"],
+			"week":  ["week", "week's"],
+			"day":   ["day", "day's", "night", "night's", "yesterday", "today", "tomorrow", "tonight", "morning", "afternoon", "evening",
+		   			  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"],
+			"hour":  ["hour", "hour's", "at", "minutes", "o'clock", "am", "pm", "around", "about", "past"]
+		}	
+		
+		# Check if there's a year in the sentence
+		year_matches = re.findall(r'\b(\d{4})\b', sentence)
+		has_year = False
+		for match in year_matches:
+			year = int(match)
+			if 1000 <= year <= 2050:
+				has_year = True
+			
+		if any(keyword in sentence.lower() for keyword in granularity_keywords["hour"]):
+			detected_granularity = "hour"
+		elif any(keyword in sentence.lower() for keyword in granularity_keywords["day"]) or re.search(r'\d+\s*th', sentence, re.IGNORECASE): # Checks for "th" in a number
+			detected_granularity = "day"
+		elif any(keyword in sentence.lower() for keyword in granularity_keywords["week"]):
+			detected_granularity = "week"
+		elif any(keyword in sentence.lower() for keyword in granularity_keywords["month"]):
+			detected_granularity = "month"
+		elif any(keyword in sentence.lower() for keyword in granularity_keywords["year"]) or has_year:
+			detected_granularity = "year"
+		else:
+			detected_granularity = None # No explicit granularity keywords found, could be "all time"
+
+		return detected_granularity
 	
 ##########################################################################################
 # Test functions
+##########################################################################################
+async def test_infer_date(text_analysis: TextAnalysis):
+	queries = ["Yesterday",
+			   "What happened yesterday?",
+			   "Do you remember what happened yesterday",
+			   "Do you remember what happened yesterday?",
+			   "February 20th, 2025",
+			   "What happened on February 20th, 2025?",
+			   "Do you remember what happened on February 20th, 2025",
+			   "Do you remember what happened on February 20th, 2025?",
+			   "Last week",
+			   "What happened last week?",
+			   "Do you remember what happened last week",
+			   "Do you remember what happened last week?"]
+	
+	for query in queries:
+		datetime = await text_analysis.infer_date(query)
+
+		if datetime is not None:
+			print(f"[Query]: {query}")
+			print(f"Date inferred: {datetime}")
+			print(f"ISO Format: {datetime.isoformat()}")
+			print(f"Year: {datetime.year}")
+			print(f"Month: {datetime.month}")
+			print(f"Day: {datetime.day}")
+			print(f"Hour: {datetime.hour}")
+			print(f"Week of year: {datetime.isocalendar()[1]}")
+			print(f"Day of week: {datetime.weekday()}")
+			print(f"Timezone: {datetime.tzinfo}")
+		else:
+			print(f"[Query]: {query}")
+			print("Could not infer date.")
+
 ##########################################################################################
 async def test_resolve_coref(text_analysis: TextAnalysis):
 	test_texts = [(["Chatbot: I am so happy to see you using my coref package."],
@@ -379,7 +557,7 @@ async def test_conjugate_verbs(text_analysis: TextAnalysis):
 async def main():
 	text_analysis = TextAnalysis()
 	await text_analysis.start()
-	await test_resolve_coref(text_analysis)
+	await test_infer_date(text_analysis)
 	await text_analysis.stop()
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 import asyncio
 import datetime
+from datetime import date
 import numpy as np
 import logging
 
@@ -44,9 +45,8 @@ def normalize(value, min_val, max_val):
 # Get timestamps and outputs in ISO format, along with UTC
 ##########################################################################################
 def get_timestamp():
-	time_stamp = datetime.datetime.now()
-	time_stamp_string = time_stamp.isoformat() + 'Z'
-	return time_stamp_string
+	time_stamp = datetime.datetime.now(datetime.timezone.utc)
+	return time_stamp
 
 ##########################################################################################
 # Initializes logger for modules running as main
@@ -73,7 +73,8 @@ def init_logger(module_name, subname, debug_level="DEBUG", log_to_file=False):
 		logger = logging.getLogger(f"main.{subname}")
 
 	if log_to_file is True:
-		file_handler = logging.FileHandler(f"./logs/{subname}.log")
+		today = date.today().strftime("%m-%d-%Y")
+		file_handler = logging.FileHandler(f"./logs/{today}/{subname}.log")
 		file_handler.setLevel(debug_level)
 
 		log_format = logging.Formatter('[%(levelname)s]: %(message)s')
