@@ -177,18 +177,19 @@ class VectorDatabase:
 			query = query.split(":", 1)[1].strip()
 
 		async with asyncio.TaskGroup() as tg:
-			filters_task = tg.create_task(self._get_memory_filters(query))
+			infer_task = tg.create_task(self._text_analysis.infer_datetime(query))
 			embedding_task = tg.create_task(self._text_analysis.embed(query, "query"))
 		
-		filters = await filters_task
-		embedding = await embedding_task 
+		target_datetime, activated_parts = await infer_task
 
+		filters = self._get_memory_filters(target_datetime, activated_parts)
+		self._logger.debug(f"Query memory: {query}, filters: {filters}")
+		
+		embedding = await embedding_task
 		response = await self.query(embedding.tolist(), 
 							  		self.memories_namespace, 
 									top_k=top_k, 
 									filter=filters)
-
-		self._logger.debug(f"Query memory: {query}, filters: {filters}")
 
 			# If we're specifically asking for a memory, we should give it a boost
 		similarity_score_offset = 0.0
@@ -206,49 +207,24 @@ class VectorDatabase:
 		return memories
 	
 	##########################################################################################
-	# Takes in a query, makes a filter for the memory database based on the inferred time
+	# Makes a filter for the memory database based on the inferred time
 	##########################################################################################
-	async def _get_memory_filters(self, query:str):
+	def _get_memory_filters(self, target_datetime:datetime, activated_parts:set):
 		pinecone_filter = {}
 
-		date_phrase = await self._text_analysis.extract_date_phrase(query)
-		if date_phrase is None:
-			return pinecone_filter
+		self._logger.debug(f"target_datetime: {target_datetime}, activated_parts: {activated_parts}")
 
-		async with asyncio.TaskGroup() as tg:
-			datetime_task = tg.create_task(self._text_analysis.infer_date(date_phrase))
-			granularity_task = tg.create_task(self._text_analysis.infer_date_granularity(date_phrase))
-
-		datetime = await datetime_task
-		granularity = await granularity_task
-
-		self._logger.debug(f"Query: {query}, datetime: {datetime}, granularity: {granularity}")
-
-		if datetime is not None:
-			if granularity == "hour": 
-				pinecone_filter["year"] = {"$eq": datetime.year}
-				pinecone_filter["month"] = {"$eq": datetime.month}
-				pinecone_filter["week"] = {"$eq": datetime.isocalendar()[1]}
-				pinecone_filter["day"] = {"$eq": datetime.day}
-				pinecone_filter["hour"] = {"$eq": datetime.hour}
-
-			elif granularity == "day":
-				pinecone_filter["year"] = {"$eq": datetime.year}
-				pinecone_filter["month"] = {"$eq": datetime.month}
-				pinecone_filter["week"] = {"$eq": datetime.isocalendar()[1]}
-				pinecone_filter["day"] = {"$eq": datetime.day}
-
-			elif granularity == "week":
-				pinecone_filter["year"] = {"$eq": datetime.year}
-				pinecone_filter["month"] = {"$eq": datetime.month}
-				pinecone_filter["week"] = {"$eq": datetime.isocalendar()[1]}
-
-			elif granularity == "month":
-				pinecone_filter["year"] = {"$eq": datetime.year}
-				pinecone_filter["month"] = {"$eq": datetime.month}
-
-			elif granularity == "year":
-				pinecone_filter["year"] = {"$eq": datetime.year}
+		if target_datetime is not None:
+			if "YEAR" in activated_parts:
+				pinecone_filter["year"] = {"$eq": target_datetime.year}
+			if "MONTH" in activated_parts:
+				pinecone_filter["month"] = {"$eq": target_datetime.month}
+			if "WEEK" in activated_parts:
+				pinecone_filter["week"] = {"$eq": target_datetime.isocalendar()[1]}
+			if "DAY" in activated_parts:
+				pinecone_filter["day"] = {"$eq": target_datetime.day}
+			if "HOUR" in activated_parts:
+				pinecone_filter["hour"] = {"$eq": target_datetime.hour}
 	
 		return pinecone_filter
 
@@ -278,56 +254,6 @@ class VectorDatabase:
 ##########################################################################################
 # Test functions
 ##########################################################################################
-async def test_memory_filters(vector_db : VectorDatabase):
-	queries = ["What did I do this year?",
-			   "What did I do two years ago?",
-			   "What did I do last year?",
-			   "What did I do the year before last year?",
-			   "What did I do the year before last?",
-			   "What did I do in 2022?",
-			   "What did I do this month?",
-			   "What did I do last month?",
-			   "What did I do the month before last month?",
-			   "What did I do the month before last?",
-			   "What did I do in February?",
-			   "What did I do in June of last year?",
-			   "What did I do last June?",
-			   "What did I do in June two years ago?",
-			   "What did I do this week?",
-			   "What did I do last week?",
-			   "What did I do the week before last week?",
-			   "What did I do the week before last?",
-			   "What did I do five weeks ago?",
-			   "What did I do today?",
-			   "What did I do yesterday?",
-			   "What did I do the day before yesterday?",
-			   "What did I do on Tuesday?",
-			   "What did I do on Wednesday?",
-			   "What did I do on Tuesday of last week?",
-			   "What did I do on Tuesday of this week?",
-			   "What did I do this week Tuesday?",
-			   "What did I do last week Tuesday?",
-			   "What did I do last Tuesday?",
-			   "What did I do on Tuesday two weeks ago?",
-			   "It was on Tuesday, like, two weeks ago.",
-			   "What did I do on February 20th?",
-			   "What did I do on February 20th, 2025?",
-			   "What did I do tonight?"
-			   "What did I do this morning?",
-			   "What did I do this afternoon?",
-			   "What did I do this evening?",
-			   "What did I do half an hour ago?",
-			   "What did I do a couple hours ago?",
-			   "What did I do on February 20th, 2025 at 2:21pm?"
-			   ]
-
-	for query in queries:
-		filters = await helpers.time_function(vector_db._get_memory_filters, vector_db._logger, query)
-		print(f"[Query]: {query}")
-		print(f"[Filters]: {filters}")
-		print()
-
-##########################################################################################
 async def test_fact_queries(vector_db: VectorDatabase):
 	queries = ["When was Yuto born?",
 				"When was Yuto-kun born?"]
@@ -341,8 +267,13 @@ async def test_fact_queries(vector_db: VectorDatabase):
 
 ##########################################################################################
 async def test_memory_queries(vector_db: VectorDatabase):
-	queries = ["Do you remember what happened yesterday?"]
-
+	queries = ["What did I do this year?",
+			   "What did I do on Thursday?",
+			   "What did I do last year?",
+			   "What did I do half an hour ago?",
+			   "What did I do a couple hours ago?",
+			   "What did I do on February 20th, 2025?"
+			   ]
 	for query in queries:
 		memories = await vector_db.query_memory(query)
 		
@@ -355,7 +286,7 @@ async def main():
 	vector_db = VectorDatabase()
 	try:
 		await vector_db.start()
-		await test_memory_filters(vector_db)
+		await test_memory_queries(vector_db)
 
 	finally:
 		await vector_db.stop()

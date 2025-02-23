@@ -10,10 +10,25 @@ import logging
 
 import dateparser
 from datetime import datetime, timezone, timedelta
-import dateutil
+from dateutil.relativedelta import relativedelta
+
 from torch import Tensor
 from datasets.utils.logging import disable_progress_bar
 disable_progress_bar()
+
+NAMES_OF_DAYS =  ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+NAMES_OF_MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+				   "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+
+NAMES_OF_DATETIME_TYPES = ["DATE", "TIME", "DATE_TIME", 
+						   "RELATIVE_DAY", "RELATIVE_WEEK", "RELATIVE_MONTH", "RELATIVE_YEAR", "RELATIVE_DATE", "RELATIVE_TIME",
+						   "YEAR", "MONTH", "DAY_OF_MONTH", "DAY_OF_WEEK", "TIME_OF_DAY", 
+						   "CLOSE_RELATIVE_WEEK", "CLOSE_RELATIVE_MONTH", "CLOSE_RELATIVE_DAY"]
+
+NAMES_OF_RELATIVE_DATETIME_TYPES = ["CLOSE_RELATIVE_DAY", "CLOSE_RELATIVE_WEEK", "CLOSE_RELATIVE_MONTH", 
+									"RELATIVE_DAY", "RELATIVE_WEEK", "RELATIVE_MONTH", "RELATIVE_YEAR", "RELATIVE_DATE", "RELATIVE_TIME"]
+NAMES_OF_STATIC_DATETIME_TYPES = ["YEAR", "MONTH", "DAY_OF_MONTH", "DAY_OF_WEEK", "TIME_OF_DAY"]
+
 ##########################################################################################
 # Analyizes and modifies text
 ##########################################################################################
@@ -29,6 +44,7 @@ class TextAnalysis:
 		self._started = False
 
 		self._nlp = None
+		self._nlp_datetime = None
 		self._fcoref = None
 
 		self._embedding_model = None
@@ -55,6 +71,9 @@ class TextAnalysis:
 
 		if load_spacy is True:
 			self._nlp = await asyncio.to_thread(spacy.load, "en_core_web_sm")
+
+				# All of this to help recognize Yuto-kun as a single token, entity, thing
+				# And to separate the contractions from them
 			self._nlp.tokenizer.add_special_case("Yuto-kun", [{"ORTH": "Yuto-kun"}]) # Make yuto-kun a single token
 			self._nlp.tokenizer.add_special_case("Yuto-kun's", [{"ORTH": "Yuto-kun"}, {"ORTH": "'s"}])
 			self._nlp.tokenizer.add_special_case("Yuto-kun'm", [{"ORTH": "Yuto-kun"}, {"ORTH": "'m"}])
@@ -70,7 +89,41 @@ class TextAnalysis:
 			self._nlp.tokenizer.add_special_case("'re", [{"ORTH": "'re"}])
 			self._nlp.tokenizer.add_special_case("'s", [{"ORTH": "'s"}])
 
-			self._logger.info("Loaded 'en_core_web_sm' model.")
+			self._logger.info("Loaded main nlp model: 'en_core_web_sm' model.")
+
+				# Add entity ruler to recognize relative time and day of week
+				# Used to infer dates from sentences
+			self._nlp_datetime = spacy.load("en_core_web_sm", exclude=["tagger", "parser", "tok2vec", "lemmatizer", "attribute_ruler"])
+			ruler = self._nlp_datetime.add_pipe("entity_ruler", config={"overwrite_ents": True}, after="ner")
+			patterns = [
+				{"label": "YEAR", "pattern": [{"TEXT": {"REGEX": r"^\d{4}$"}}]},
+				
+				{"label": "MONTH", "pattern": [{"LOWER": {"IN": NAMES_OF_MONTHS}}]},
+
+				{"label": "DAY_OF_MONTH", "pattern": [{"TEXT": {"REGEX": r"^(0?[1-9]|[12][0-9]|3[01])(st|nd|rd|th)?$"}}]},
+				{"label": "DAY_OF_WEEK", "pattern": [{"LOWER": {"IN": NAMES_OF_DAYS}}]},
+
+				{"label": "CLOSE_RELATIVE_DAY", "pattern": [{"LOWER": {"IN": ["yesterday", "today", "tomorrow"]}}]},
+
+				{"label": "CLOSE_RELATIVE_WEEK", "pattern": [{"LOWER": {"IN": ["next", "this", "last"]}},
+															 {"LOWER": {"IN": NAMES_OF_DAYS}}]},
+														
+				{"label": "CLOSE_RELATIVE_MONTH", "pattern": [{"LOWER": {"IN": ["next", "this", "last"]}},
+															  {"LOWER": {"IN": NAMES_OF_MONTHS}}]},
+				
+				{"label": "RELATIVE_DAY", "pattern": [{"LIKE_NUM": True}, {"LOWER": "days"}, {"LOWER": "ago"}]},
+				{"label": "RELATIVE_WEEK", "pattern": [{"LIKE_NUM": True}, {"LOWER": "weeks"}, {"LOWER": "ago"}]},
+				{"label": "RELATIVE_MONTH", "pattern": [{"LIKE_NUM": True}, {"LOWER": "months"}, {"LOWER": "ago"}]},
+				{"label": "RELATIVE_YEAR", "pattern": [{"LIKE_NUM": True}, {"LOWER": "years"}, {"LOWER": "ago"}]},
+
+				{"label": "RELATIVE_DATE", "pattern": [{"LOWER": {"IN": ["next", "this", "last"]}}, {"LOWER": {"IN": ["week", "month", "year"]}}]},
+
+				{"label": "TIME_OF_DAY", "pattern": [{"LOWER": {"IN": ["morning", "afternoon", "evening", "night"]}}]},
+				
+			]
+
+			ruler.add_patterns(patterns)
+			self._logger.info("Loaded datetime nlp model.")
 
 		if load_embedding is True:
 			try:
@@ -303,8 +356,9 @@ class TextAnalysis:
 			self._logger.error("TextAnalysis not started!")
 
 		doc = await asyncio.to_thread(self._nlp, sentence)
-
-		date_entities = [ent.text for ent in doc.ents if ent.label_ in ["DATE", "TIME", "DATE_TIME"]]
+		date_entities = [ent.text for ent in doc.ents if ent.label_ in ["DATE", "TIME", "DATE_TIME", 
+																  		"RELATIVE_TIME", "RELATIVE_DAY", "RELATIVE_MONTH", 
+																		"DAY_OF_WEEK", "MONTH"]]
 		
 		if date_entities:
 			date_phrase = " ".join(date_entities) # Combine extracted entities into a phrase (if multiple)
@@ -315,92 +369,162 @@ class TextAnalysis:
 
 	##########################################################################################
 	# Infer the date from a phrase and extract it
-	#   return: the datetime object of the date
+	#   return: the datetime object of the date, and activated parts
+	#           activated parts are the parts of the date that were activated
 	##########################################################################################
-	async def infer_date(self, date_phrase:str, detailed_debug=True) -> datetime:
+	async def infer_datetime(self, sentence:str, detailed_debug=True) -> tuple[datetime, set[str]]:
 		if self._started is False:
 			self._logger.error("TextAnalysis not started!")
-			return
-		
+	
+			# Grab all the date entities
+		doc = await asyncio.to_thread(self._nlp_datetime, sentence)
+		date_entities = [ent for ent in doc.ents if ent.label_ in NAMES_OF_DATETIME_TYPES]
 		reference_time = datetime.now(timezone.utc)
-		parsed_date = dateparser.parse(date_phrase, settings={'RELATIVE_BASE': reference_time})
-		if parsed_date:
-			return parsed_date
-		
-			 # Further split the date phrase into tokens and try to parse it
-			 # For things like "this week Tuesday"
-		else:
-			if date_phrase.lower() in ["this morning", "this afternoon", "this evening"]: # Return today's date
-				return reference_time.replace(hour=0, minute=0, second=0)
+	
+		if len(date_entities) == 0:
+			return None, {None}
+
+		if len(date_entities) == 1:
+			if date_entities[0].label_ in ["TIME_OF_DAY"]: # Does nothing right now
+				target_date = reference_time.replace(hour=0, minute=0, second=0, microsecond=0)
+				return target_date, {"DAY"}
+
+				# Parser cant handle these properly, so we do em manually
+				# Last Tuesday, means "Last week tuesday"
+			if date_entities[0].label_ in ["CLOSE_RELATIVE_WEEK"]:
+				if "last" in date_entities[0].text:
+					week_start = reference_time - relativedelta(weeks=1, weekday=0) # Monday of last week
+				elif "next" in date_entities[0].text:
+					week_start = reference_time + relativedelta(weeks=1, weekday=0)
+				elif "this" in date_entities[0].text:
+					week_start = reference_time.replace(weekday=0)
 				
-			doc = await asyncio.to_thread(self._nlp, date_phrase)
-			entities = [ent.text for ent in doc.ents]
+				day_of_week = next((day for day in NAMES_OF_DAYS if day in date_entities[0].text.lower()), None)
+				target_day_index = NAMES_OF_DAYS.index(day_of_week)
+				target_date = week_start + relativedelta(days=target_day_index)
+				return target_date, {"YEAR", "MONTH", "WEEK", "DAY"}
+			
+				# Last June means "June of last year"
+			elif date_entities[0].label_ in ["CLOSE_RELATIVE_MONTH"]:
+				if "last" in date_entities[0].text:
+					target_date = reference_time - relativedelta(years=1)
+				elif "next" in date_entities[0].text:
+					target_date = reference_time + relativedelta(years=1)
+				else:
+					target_date = reference_time
 
-				# Loops through the entities, and if it contains "this", "next", or "last" followed by a day of the week,
-				# it modifies the entity to be "this week" or "next week" or "last week" and adds the day of the week as a separate entity
-			for entity in entities:
-				if any(op in entity.lower() for op in ["this", "next", "last"]):
-					days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
-					months = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
-					tokens = entity.lower().split()
-					
-					for i, token in enumerate(tokens[:-1]):
-							# If the entity contains a day of the week, modify the entity to be "this week" or "next week" or "last week"
-						if token in ["this", "next", "last"] and tokens[i+1].lower() in days:
-							modified_phrase = f"{token} week"
-							entities[entities.index(entity)] = modified_phrase
-							entities.append(tokens[i+1])
-							
-						# If the entity contains a month, modify the entity to be "this year" or "next year" or "last year"
-						if token in ["this", "next", "last"] and tokens[i+1].lower() in months:
-							modified_phrase = f"{token} year"
-							entities[entities.index(entity)] = modified_phrase
-							entities.append(tokens[i+1])
+				month = next((month for month in NAMES_OF_MONTHS if month in date_entities[0].text.lower()), None)
+				target_month_index = NAMES_OF_MONTHS.index(month) % 12 # Our list of months is repeated twice
+				target_date = target_date.replace(month=target_month_index)
 
-			#if detailed_debug is True:
-			#	for token in doc:
-			#		self._logger.debug(f"Token: {token} - POS: {token.pos_} - DEP: {token.dep_} - HEAD: {token.head.text}")
-			#	for ent in doc.ents:
-			#		self._logger.debug(f"Text: {ent.text} -> Label: {ent.label_}")
-
-				# Run the date parser again on each seperated entity
-			result_date = reference_time.replace(hour=0, minute=0, second=0)
-			if len(entities) > 1:
-				week_modifier = 0
-				for ent in entities:
-					async with asyncio.TaskGroup() as tg:
-						date_task = tg.create_task(self.infer_date(ent))
-						date_granularity = tg.create_task(self.infer_date_granularity(ent))
-	 
-					date_candidate = await date_task
-					granularity = await date_granularity
-
-					if detailed_debug is True:
-						self._logger.debug(f"Entity: {ent} - Date: {date_candidate} - Granularity: {granularity}")
-
-					if date_candidate is not None:
-						if granularity == "year":
-							result_date = result_date.replace(year=date_candidate.year)
-						elif granularity == "month":
-							result_date = result_date.replace(month=date_candidate.month)
-						elif granularity == "week":
-							week_modifier = date_candidate.isocalendar()[1] - reference_time.isocalendar()[1]
-						elif granularity == "day":
-							result_date = result_date.replace(day=date_candidate.day)
-						elif granularity == "hour":
-							result_date = result_date.replace(hour=date_candidate.hour)
-						else:
-							self._logger.warning(f"Could not infer granularity for date '{date_candidate}'")
-							continue
-
-				if result_date is not None:
-					self._logger.debug(f"week_modifier: {week_modifier}")
-					result_date = result_date + timedelta(days=7*week_modifier)
-
-			if result_date != reference_time.replace(hour=0, minute=0, second=0):
-				return result_date
+				return target_date, {"YEAR", "MONTH"}
+			
 			else:
-				return None
+				activated_parts = set()
+
+					# If the date is just "January, or Tuesday", we only activate those parts
+					# e.g. "January" could mean any january, so we don't activate the year
+					# or "Every tuesday" could mean any tuesday, so we don't activate the month or year
+				if date_entities[0].label_ in ["YEAR", "RELATIVE_YEAR"]:
+					activated_parts = {"YEAR"}
+				elif date_entities[0].label_ in ["MONTH"]:
+					activated_parts = {"MONTH"}
+				elif date_entities[0].label_ in ["DAY_OF_MONTH", "DAY_OF_WEEK"]:
+					activated_parts = {"DAY"}
+
+					# Relative time entities include their subparts
+					# e.g. "1 weeks ago" means specifically 1 weeks ago, probably in the same month and year
+				elif date_entities[0].label_ in ["RELATIVE_MONTH"]:
+					activated_parts = {"YEAR", "MONTH"}
+				elif date_entities[0].label_ in ["RELATIVE_WEEK"]:
+					activated_parts = {"YEAR", "MONTH", "WEEK"}
+				elif date_entities[0].label_ in ["RELATIVE_DAY", "CLOSE_RELATIVE_DAY"]:
+					activated_parts = {"YEAR", "MONTH", "WEEK", "DAY"}
+
+				elif date_entities[0].label_ == "RELATIVE_DATE":
+					if "week" in date_entities[0].text.lower():
+						activated_parts = {"YEAR", "MONTH", "WEEK"}
+					elif "month" in date_entities[0].text.lower():
+						activated_parts = {"YEAR", "MONTH"}
+					elif "year" in date_entities[0].text.lower():
+						activated_parts.add("YEAR")
+
+				parsed_date = dateparser.parse(date_entities[0].text, settings={'RELATIVE_BASE': reference_time})
+				
+				if parsed_date:
+					return parsed_date, activated_parts
+				else:
+					return reference_time, {"YEAR", "MONTH", "WEEK", "DAY"} # By default, return today. Cause there's lots of "TIME" entities we don't handle
+
+			# We have multiple date entities, gotta break them down
+		elif len(date_entities) > 1: 
+				# Check for duplicate label types. If there are duplicates, we can't infer the date
+			labels = [ent.label_ for ent in date_entities]
+			duplicates = {label for label in labels if labels.count(label) > 1}
+
+			if duplicates:
+				self._logger.warning(f"Duplicate entity labels found: {duplicates}. Unable to infer date.")
+				return None, {None}
+
+				# Debug
+			if detailed_debug is True:
+				self._logger.debug(f"Multiple entity labels found. Date Entities: {date_entities}")
+				for ent in date_entities:
+					self._logger.debug(f"Entity: {ent} - Label: {ent.label_}")
+
+				# Handle relative time entities first
+			activated_parts = set()
+			target_date = reference_time
+			for ent in date_entities:
+				if ent.label_ in NAMES_OF_RELATIVE_DATETIME_TYPES:
+					date_part, new_activated_parts = await self.infer_datetime(ent.text)
+					activated_parts = activated_parts.union(new_activated_parts)
+
+					if ent.label_ == "CLOSE_RELATIVE_DAY":
+						target_date = date_part
+					elif ent.label_ == "CLOSE_RELATIVE_WEEK": # This works because "last Monday" will never be used in a context where other relatives would afect it
+						target_date = date_part
+					elif ent.label_ == "CLOSE_RELATIVE_MONTH":
+						target_date = date_part
+					if ent.label_ == "RELATIVE_DAY":
+						target_date = target_date + relativedelta(days=date_part.day - reference_time.day)
+					elif ent.label_ == "RELATIVE_WEEK":
+						target_date = target_date + relativedelta(weeks=date_part.isocalendar()[1] - reference_time.isocalendar()[1], weekday=0)
+					elif ent.label_ == "RELATIVE_MONTH":
+						target_date = target_date + relativedelta(months=date_part.month - reference_time.month)
+					elif ent.label_ == "RELATIVE_YEAR":
+						target_date = target_date + relativedelta(years=date_part.year - reference_time.year)
+					elif ent.label_ == "RELATIVE_DATE":
+						if "week" in ent.text.lower(): # If we're saying "last week", then we start on Monday (day 0) of last week and calculate from there
+							timedelta = relativedelta(weeks=1, weekday=0)
+						elif "month" in ent.text.lower():
+							timedelta = relativedelta(months=1, day=1)
+						elif "year" in ent.text.lower():
+							timedelta = relativedelta(years=1, month=1, day=1)
+
+						if "next" in ent.text.lower():
+							target_date = target_date + timedelta
+						elif "last" in ent.text.lower():
+							target_date = target_date - timedelta
+			
+			for ent in date_entities:
+				if ent.label_ in NAMES_OF_STATIC_DATETIME_TYPES:
+					date_part, new_activated_parts = await self.infer_datetime(ent.text)
+					activated_parts = activated_parts.union(new_activated_parts)
+
+					if ent.label_ == "YEAR":
+						target_date = target_date.replace(year=date_part.year)
+					elif ent.label_ == "MONTH":
+						target_date = target_date.replace(month=date_part.month)
+					elif ent.label_ == "DAY_OF_MONTH":
+						target_date = target_date.replace(day=date_part.day)
+					elif ent.label_ == "DAY_OF_WEEK": # We assume we start on Monday from the current week
+						target_date = target_date + relativedelta(days=NAMES_OF_DAYS.index(ent.text.lower()))
+					elif ent.label_ == "TIME_OF_DAY": # Does nothing right now
+						target_date = target_date.replace(hour=0, minute=0, second=0)
+						
+
+			return target_date, activated_parts
 				
 	##########################################################################################
 	# Infer the granularity of a date from a sentence
@@ -443,39 +567,6 @@ class TextAnalysis:
 	
 ##########################################################################################
 # Test functions
-##########################################################################################
-async def test_infer_date(text_analysis: TextAnalysis):
-	queries = ["Yesterday",
-			   "What happened yesterday?",
-			   "Do you remember what happened yesterday",
-			   "Do you remember what happened yesterday?",
-			   "February 20th, 2025",
-			   "What happened on February 20th, 2025?",
-			   "Do you remember what happened on February 20th, 2025",
-			   "Do you remember what happened on February 20th, 2025?",
-			   "Last week",
-			   "What happened last week?",
-			   "Do you remember what happened last week",
-			   "Do you remember what happened last week?"]
-	
-	for query in queries:
-		datetime = await text_analysis.infer_date(query)
-
-		if datetime is not None:
-			print(f"[Query]: {query}")
-			print(f"Date inferred: {datetime}")
-			print(f"ISO Format: {datetime.isoformat()}")
-			print(f"Year: {datetime.year}")
-			print(f"Month: {datetime.month}")
-			print(f"Day: {datetime.day}")
-			print(f"Hour: {datetime.hour}")
-			print(f"Week of year: {datetime.isocalendar()[1]}")
-			print(f"Day of week: {datetime.weekday()}")
-			print(f"Timezone: {datetime.tzinfo}")
-		else:
-			print(f"[Query]: {query}")
-			print("Could not infer date.")
-
 ##########################################################################################
 async def test_resolve_coref(text_analysis: TextAnalysis):
 	test_texts = [(["Chatbot: I am so happy to see you using my coref package."],
@@ -554,10 +645,63 @@ async def test_conjugate_verbs(text_analysis: TextAnalysis):
 		print(f"'{test_sentence}' turned into '{result}'")
 
 ##########################################################################################
+async def test_infer_datetime(text_analysis: TextAnalysis):
+	queries = ["What did I do this year?",
+			   "What did I do two years ago?",
+			   "What did I do last year?",
+			   "What did I do in 2022?",
+			   "What did I do this month?",
+			   "What did I do last month?",
+			   "What did I do in February?",
+			   "What did I do in June of last year?",
+			   "What did I do last June?",
+			   "What did I do in June two years ago?",
+			   "What did I do this week?",
+			   "What did I do last week?",
+			   "What did I do five weeks ago?",
+			   "What did I do today?",
+			   "What did I do yesterday?",
+			   "What did I do the day before yesterday?",
+			   "What did I do on Tuesday?",
+			   "What did I do on Wednesday?",
+			   "What did I do on Tuesday of last week?",
+			   "What did I do on Tuesday of this week?",
+			   "What did I do this week Tuesday?",
+			   "What did I do last week Tuesday?",
+			   "What did I do last Tuesday?",
+			   "What did I do on Tuesday two weeks ago?",
+			   "It was on Tuesday, like, two weeks ago.",
+			   "What did I do on February 20th?",
+			   "What did I do on February 20th, 2025?",
+			   "What did I do tonight?",
+			   "What did I do last night?",
+			   "What did I do this morning?",
+			   "What did I do yesterday morning?",
+			   "What did I do this afternoon?",
+			   "What did I do yesterday afternoon?",
+			   "What did I do this evening?",
+			   "What did I do yesterday evening?",
+			   "What did I do half an hour ago?",
+			   "What did I do a couple hours ago?",
+			   "What did I do on February 20th, 2025 at 2:21pm?"
+			   ]
+
+	for query in queries:
+		target_datetime, activated_parts = await helpers.time_function(text_analysis.infer_datetime, text_analysis._logger, query)
+
+		print(f"[Query]: {query}")
+		if target_datetime:
+			print(f"Date inferred: {target_datetime}")
+			print(f"Activated parts: {activated_parts}")
+		else:
+			print("No date inferred.")
+
+		print()
+
 async def main():
 	text_analysis = TextAnalysis()
 	await text_analysis.start()
-	await test_infer_date(text_analysis)
+	await test_infer_datetime(text_analysis)
 	await text_analysis.stop()
 
 if __name__ == "__main__":
