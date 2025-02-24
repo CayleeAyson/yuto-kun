@@ -9,6 +9,9 @@ import asyncio
 import time
 import threading
 
+MAX_SUBTITLES_CHAR_LENGTH = 80
+SUBTITLE_FADE_TIME = 1.0
+
 ##########################################################################################
 # Speech Synthesizer
 #  - Uses azure's speech synthesis to convert text to speech
@@ -36,13 +39,14 @@ class SpeechSynthesizer:
 		self._synthesizer = None
 		
 			# Speech state
-		self._is_playing = False
+		self._is_playing = False		
 		self._current_spoken_text = ""
-		self._spoken_text_frames = []
+
+			# Subtitles state
+		self._subtitles_file = None
+		self._time_passed_since_subtitle = 0.0
 		
 		self._event_loop = None
-
-		self._finished_synthesizing_callback = None
 
 		self._logger = helpers.init_logger(__name__, self.__class__.__name__)
 
@@ -66,8 +70,10 @@ class SpeechSynthesizer:
 		
 			# Connect callbacks
 		self._synthesizer.synthesis_word_boundary.connect(self._word_boundary_callback)
-
 		self._event_loop = asyncio.get_event_loop()
+
+			# Open file to write subtitles for OBS
+		self._subtitles_file = open("res\subtitles.txt", "w")
 
 
 	##########################################################################################
@@ -137,11 +143,8 @@ class SpeechSynthesizer:
 
 			if result.reason == speechsdk.ResultReason.SynthesizingAudioCompleted:
 				self._logger.debug("Speech synthesis succeeded.")
-
-				if self._finished_synthesizing_callback:
-					self._finished_synthesizing_callback()
-
 				audio_data = self._audio_output_callback.get_audio_data()
+
 				await self._play_audio_on_device(audio_data)
 				self._logger.debug(f"Speech synthesis took {timer.get_time_elapsed()} seconds.")
 
@@ -155,7 +158,9 @@ class SpeechSynthesizer:
 		except Exception as e:
 			self._logger.error("An error occurred:", str(e))
 		
+		await self.fade_subtitles()
 		self._is_playing = False
+		
 
 	##########################################################################################
 	# Will wait until done speaking, then return
@@ -166,33 +171,50 @@ class SpeechSynthesizer:
 			await asyncio.sleep(0.1)
 
 	##########################################################################################
-	# Get current transcribed text
+	# Subtitle modification
 	##########################################################################################
-	def get_spoken_text_frames(self):
-		return self._spoken_text_frames
-
+	async def fade_subtitles(self):
+		await asyncio.sleep(SUBTITLE_FADE_TIME)
+		self._current_spoken_text = ""
+		self.write_subtitles()
+	
+	def write_subtitles(self):
+		if self._subtitles_file:
+			self._subtitles_file.seek(0)
+			self._subtitles_file.write(self._current_spoken_text)
+			self._subtitles_file.truncate()
+			self._subtitles_file.flush()
+	
 	##########################################################################################
 	# This is called on every word boundary, but it isnt timed with the speech
-	# Create frames that are timed with the speech
+	# so we gotta manually sleep to sync it up
 	##########################################################################################
 	def _word_boundary_callback(self, evt: speechsdk.SpeechSynthesisWordBoundaryEventArgs):
+		asyncio.run_coroutine_threadsafe(self._update_spoken_text(evt), self._event_loop)
+
+	async def _update_spoken_text(self, evt: speechsdk.SpeechSynthesisWordBoundaryEventArgs):
 		WORD_BOUNDARY_TICKS_PER_SECOND = 10000000
 		wait_time = evt.audio_offset / WORD_BOUNDARY_TICKS_PER_SECOND
 
+		await asyncio.sleep(wait_time)
+		
 		if evt.boundary_type == speechsdk.SpeechSynthesisBoundaryType.Word:
+			if self._current_spoken_text.endswith("..."):
+				self._current_spoken_text = ""
+			
 			self._current_spoken_text += " " + evt.text
 			self._current_spoken_text = self._current_spoken_text.strip()
+
+			if len(self._current_spoken_text) > MAX_SUBTITLES_CHAR_LENGTH:
+				self._current_spoken_text += "..."
+
 		elif evt.boundary_type == speechsdk.SpeechSynthesisBoundaryType.Punctuation:
-			self._current_spoken_text += evt.text
+				self._current_spoken_text += evt.text
 
-		frame = {
-			"wait_time": wait_time,
-			"text": self._current_spoken_text,
-		}
-		self._spoken_text_frames.append(frame)
+		self.write_subtitles()
 
-	def set_finished_synthesizing_callback(self, callback):
-		self._finished_synthesizing_callback = callback
+		if __name__ == "__main__":
+			print(f"Current spoken text: {self._current_spoken_text}", end="\r", flush=True)
 
 	##########################################################################################
 	# Starts the audio input stream
@@ -227,7 +249,7 @@ class SpeechSynthesizer:
 # Main test driver
 ##########################################################################################a
 async def main():
-	TEXT = "Hey, how are you doing? I hope you're doing well! What's the weather like today? Is it sunny or cloudy? I hope it's sunny! I love sunny days!"
+	TEXT = "Hey, how are you doing? I hope you're doing well! What's the weather like? What are we doing today? I hope it's sunny! I love sunny days!"
 
 	tts_player = SpeechSynthesizer()
 	await tts_player.start()

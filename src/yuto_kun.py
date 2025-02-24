@@ -488,15 +488,6 @@ class YutoKun():
 	async def _animate_vtuber(self, emotes):		
 		pass
 
-
-	##########################################################################################
-	# Grabs Yuto-kun's current transcription and sends it to the VTube client to make 
-	# subtitles
-	##########################################################################################
-	def speech_synthesizer_finished_callback(self):
-		frames = self._speech_synthesizer.get_spoken_text_frames()
-		helpers.fire_and_forget(self._vtube_client.display_subtitles, frames)
-
 	##########################################################################################
 	# Gets relevant facts
 	##########################################################################################
