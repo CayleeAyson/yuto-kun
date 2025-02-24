@@ -31,6 +31,9 @@ class VTubeClient:
 		self._web_socket = None
 		self._auth_token = None
 		self._current_expression = None
+
+		self._current_subtitle_gif = None
+		self._frame_timings = None
 		
 		self._logger = helpers.init_logger(__name__, self.__class__.__name__)
 
@@ -153,56 +156,18 @@ class VTubeClient:
 
 
 	##########################################################################################
-	# Get all expression states
+	# Display subtitles
 	##########################################################################################
-	async def create_subtitles(self, text):
-		unload_request ={
-			"apiName": "VTubeStudioPublicAPI",
-			"apiVersion": "1.0",
-			"requestID": "SomeID",
-			"messageType": "ItemUnloadRequest",
-				"data": {
-				"unloadAllInScene": False,
-				"unloadAllLoadedByThisPlugin": True,
-				"allowUnloadingItemsLoadedByUserOrOtherPlugins": True
-				}
-		}
-		await self._web_socket.send(json.dumps(unload_request))
+	async def display_subtitles(self, frames):
+		subtitle_gif = self.create_subtitles(frames)
 
-			# Create subtitle image
-		image = Image.new("RGBA", (800, 500), (0, 0, 0, 0))
-		draw = ImageDraw.Draw(image)
-		font = ImageFont.truetype("./res/Atma/Atma-Regular.ttf", 20)
-		bbox = draw.textbbox((0, 0), text, font=font)
-		text_width = bbox[2] - bbox[0]
-		text_height = bbox[3] - bbox[1]
-		x = (800 - text_width) / 2
-		y = (500 - text_height) / 2
-
-			# Draw the text with outline
-		draw.text(
-			(x, y),
-			text,
-			font=font,
-			fill="white",
-			stroke_width=1,
-			stroke_fill="black" 
-		)
-
-			# Save image to a byte buffer
-		img_byte_arr = io.BytesIO()
-		image.save(img_byte_arr, format='PNG')
-		img_byte_arr = img_byte_arr.getvalue()
-
-		# Encode to base64
-		base64_encoded_image = base64.b64encode(img_byte_arr).decode('utf-8')
 		load_request = {
 			"apiName": "VTubeStudioPublicAPI",
 			"apiVersion": "1.0",
 			"requestID": "SomeID",
 			"messageType": "ItemLoadRequest",
 			"data": {
-				"fileName": "some-item-name.png",
+				"fileName": "subtitles.gif",
 				"positionX": 0,
 				"positionY": 0,
 				"size": 0.55,
@@ -215,7 +180,7 @@ class VTubeClient:
 				"flipped": False,
 				"locked": False,
 				"unloadWhenPluginDisconnects": True,
-				"customDataBase64": base64_encoded_image,
+				"customDataBase64": subtitle_gif,
 				"customDataAskUserFirst": False,
 				"customDataSkipAskingUserIfWhitelisted": True,
 				"customDataAskTimer": -1,
@@ -223,7 +188,104 @@ class VTubeClient:
 		}
 
 		await self._web_socket.send(json.dumps(load_request))
+		load_response = await self._web_socket.recv()
+		response = json.loads(load_response)
+		print(response)
 
+		for frame in frames:
+			print(frame)
+
+		item_id = response.get("data").get("instanceID")
+		print(f"Item ID: {item_id}")
+
+			# Play the subtitles
+		tasks = [self.play_frame(item_id, idx) for idx in range(len(frames))]
+		await asyncio.gather(*tasks)
+
+		await asyncio.sleep(2.0)
+		unload_request ={
+			"apiName": "VTubeStudioPublicAPI",
+			"apiVersion": "1.0",
+			"requestID": "SomeID",
+			"messageType": "ItemUnloadRequest",
+				"data": {
+					"unloadAllInScene": False,
+					"unloadAllLoadedByThisPlugin": True,
+					"allowUnloadingItemsLoadedByUserOrOtherPlugins": True
+				}
+		}
+		unload_response = await self._web_socket.send(json.dumps(unload_request))
+		print(unload_response)
+
+	async def play_frame(self, item_id, frame_idx):
+		await asyncio.sleep(self._frame_timings[frame_idx])
+
+		play_frame_request = {
+			"apiName": "VTubeStudioPublicAPI",
+			"apiVersion": "1.0",
+			"requestID": "SomeID",
+			"messageType": "ItemAnimationControlRequest",
+			"data": {
+				"itemInstanceID": item_id,
+				"framerate": 1,
+				"frame": frame_idx,
+				"brightness": 1,
+				"opacity": 1,
+				"setAutoStopFrames": False,
+				"setAnimationPlayState": False,
+				"animationPlayState": False
+			}
+		}
+		await self._web_socket.send(json.dumps(play_frame_request))
+		play_frame_response = await self._web_socket.recv()
+		print(json.loads(play_frame_response))
+	##########################################################################################
+	# Create subtitles
+	##########################################################################################
+	def create_subtitles(self, frames):
+		rendered_frames = []
+		self._frame_timings = []
+
+		for frame in frames:
+			image = Image.new("RGBA", (800, 500), (0, 0, 0, 0))
+			draw = ImageDraw.Draw(image)
+			font = ImageFont.truetype("./res/Atma/Atma-Regular.ttf", 20)
+			bbox = draw.textbbox((0, 0), frame["text"], font=font)
+			text_width = bbox[2] - bbox[0]
+			text_height = bbox[3] - bbox[1]
+			x = (800 - text_width) / 2
+			y = (500 - text_height) / 2
+
+				# Draw the text with outline
+			draw.text(
+				(x, y),
+				frame["text"],
+				font=font,
+				fill="white",
+				stroke_width=1,
+				stroke_fill="black" 
+			)
+
+			rendered_frames.append(image)
+			self._frame_timings.append(frame["wait_time"])
+		
+		output_buffer = io.BytesIO()
+		rendered_frames[0].save(
+			output_buffer,
+			format='GIF',
+			save_all=True,
+			append_images=rendered_frames[1:],
+			duration=100,
+			loop=0
+		)
+
+		gif_bytes = output_buffer.getvalue()
+		output_buffer.close() 
+	
+		base64_gif = base64.b64encode(gif_bytes).decode('utf-8')  # Encode to base64 and decode to string
+
+		return base64_gif
+	
 ##########################################################################################
 # Main test driver
 ##########################################################################################
@@ -231,6 +293,9 @@ async def main():
 	URI = "ws://localhost:8001" # Default VTube Studio WebSocket address
 	vtube_client = VTubeClient(URI)
 	await vtube_client.authenticate_and_connect()
+
+	frames = [ {"text": "Hello", "wait_time": 1}, {"text": "Hello world", "wait_time": 1} ]
+		
 	await vtube_client.create_subtitles("hello world")
 	await asyncio.sleep(10)
 	await vtube_client.close_web_socket()

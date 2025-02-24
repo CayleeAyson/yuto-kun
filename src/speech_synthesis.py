@@ -38,9 +38,11 @@ class SpeechSynthesizer:
 			# Speech state
 		self._is_playing = False
 		self._current_spoken_text = ""
+		self._spoken_text_frames = []
 		
 		self._event_loop = None
-		self._word_boundary_queue = asyncio.Queue()
+
+		self._finished_synthesizing_callback = None
 
 		self._logger = helpers.init_logger(__name__, self.__class__.__name__)
 
@@ -135,6 +137,10 @@ class SpeechSynthesizer:
 
 			if result.reason == speechsdk.ResultReason.SynthesizingAudioCompleted:
 				self._logger.debug("Speech synthesis succeeded.")
+
+				if self._finished_synthesizing_callback:
+					self._finished_synthesizing_callback()
+
 				audio_data = self._audio_output_callback.get_audio_data()
 				await self._play_audio_on_device(audio_data)
 				self._logger.debug(f"Speech synthesis took {timer.get_time_elapsed()} seconds.")
@@ -162,30 +168,31 @@ class SpeechSynthesizer:
 	##########################################################################################
 	# Get current transcribed text
 	##########################################################################################
-	def get_current_spoken_text(self):
-		return self._current_spoken_text
-	
+	def get_spoken_text_frames(self):
+		return self._spoken_text_frames
+
 	##########################################################################################
 	# This is called on every word boundary, but it isnt timed with the speech
-	# so we gotta manually sleep to sync it up
+	# Create frames that are timed with the speech
 	##########################################################################################
 	def _word_boundary_callback(self, evt: speechsdk.SpeechSynthesisWordBoundaryEventArgs):
-		asyncio.run_coroutine_threadsafe(self._update_spoken_text(evt), self._event_loop)
-
-	async def _update_spoken_text(self, evt: speechsdk.SpeechSynthesisWordBoundaryEventArgs):
 		WORD_BOUNDARY_TICKS_PER_SECOND = 10000000
 		wait_time = evt.audio_offset / WORD_BOUNDARY_TICKS_PER_SECOND
 
-		await asyncio.sleep(wait_time)
-		
 		if evt.boundary_type == speechsdk.SpeechSynthesisBoundaryType.Word:
 			self._current_spoken_text += " " + evt.text
 			self._current_spoken_text = self._current_spoken_text.strip()
 		elif evt.boundary_type == speechsdk.SpeechSynthesisBoundaryType.Punctuation:
 			self._current_spoken_text += evt.text
 
-		if __name__ == "__main__":
-			print(f"Current spoken text: {self._current_spoken_text}", end="\r", flush=True)
+		frame = {
+			"wait_time": wait_time,
+			"text": self._current_spoken_text,
+		}
+		self._spoken_text_frames.append(frame)
+
+	def set_finished_synthesizing_callback(self, callback):
+		self._finished_synthesizing_callback = callback
 
 	##########################################################################################
 	# Starts the audio input stream
