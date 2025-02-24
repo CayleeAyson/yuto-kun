@@ -124,10 +124,10 @@ async def main():
 			elif isinstance(result, Exception):
 				logger.info(f"Task {task.get_name()} raised an exception during cancellation: {result}")
 
-		await text_analysis.stop()
 		await screen_capture.stop()
 		await voice_recorder.stop()
 		await yuto_kun.stop()
+		await text_analysis.stop()
 
 	logger.info("[STOPPED ALL MODULES]")
 

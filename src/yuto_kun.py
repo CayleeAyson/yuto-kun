@@ -15,6 +15,8 @@ from enum import StrEnum
 from typing import Tuple, Union
 import re
 
+from datetime import datetime
+
 import prompts.prompts as prompts
 from text_analysis import TextAnalysis
 from speech_synthesis import SpeechSynthesizer
@@ -79,6 +81,8 @@ class YutoKun():
 		self._current_mood = YutoKun.Mood.NEUTRAL
 
 		self._time_since_last_response = 0
+
+		self._twilli_is_speaking = False
 
 			# Yuto's commands
 		self.describe_screen = None
@@ -162,7 +166,7 @@ class YutoKun():
 			await helpers.time_function(self._process_voice_recorder_input, self._logger, data)
 
 		elif source == "screen_capture":
-			await helpers.time_function(self._process_screen_capture_input, self._logger, data)
+			await self._process_screen_capture_input(data)
 
 	##########################################################################################
 	# Create a message and adds the relevent memories and moods to be sent to gemini
@@ -236,7 +240,7 @@ class YutoKun():
 					config=types.GenerateContentConfig(system_instruction=prompts.YUTO_KUN)
 				)
 			text_response = response.text
-			self._logger.debug(f"Time taken: {timer.get_time_elapsed()} - Got Response: {text_response}")
+			self._logger.info(f"Time taken: {timer.get_time_elapsed()} - Got Response:\n{text_response}")
 
 				# Extract emotes from message
 			emotes = re.findall(r'\[EMOTE:\s*[^\]]+\]', text_response)
@@ -289,9 +293,13 @@ class YutoKun():
 	async def _process_voice_recorder_input(self, data):
 			# Check if it's a message to let us know we started speaking
 		if data["content"] == "[START]":
-			#SpeechSynthesizer.stop_audio()
+			self._logger.info("Twilli is speaking!")
+			self._twilli_is_speaking = True
 			return
-
+		else:
+			self._logger.info("Twilli stopped speaking!")
+			self._twilli_is_speaking = False
+			
 		memories = []
 		facts_to_send = []
 		new_chat = "Twilli: " + data["content"]
@@ -301,11 +309,10 @@ class YutoKun():
 			fact_task = tg.create_task(self._get_relevant_facts(new_chat))
 			memories = tg.create_task(self._get_relevant_memories(new_chat))
 			target_task = tg.create_task(self._gemini.aio.models.generate_content(
-				model='gemini-2.0-flash-lite-preview-02-05',
+				model='gemini-2.0-flash',
 				contents=list(self._message_history) + [new_chat],
 				config=types.GenerateContentConfig(system_instruction=prompts.SPEAKING_TARGET))	
 				)
-
 
 		facts_to_send = await fact_task
 		memories = await memories
@@ -316,7 +323,6 @@ class YutoKun():
 			# [TODO]:
 			# Find relevant memories, might aid in determining will_respond
 			###################################################################
-		memories = []
 		directed_at = response.text.strip()
 
 		if directed_at == "[YUTO]": # Always respond to direct messages
@@ -345,7 +351,7 @@ class YutoKun():
 		else: # Not a valid response
 			directed_at = "[INVALID SPEAKING TARGET]"
 			will_respond = False
-			self._logger.warn("Message directed at an Invalid speaking target")
+			self._logger.warning("Message directed at an Invalid speaking target")
 
 		self._logger.info(f"Message directed at: {directed_at}. Yuto-kin responds: {will_respond}")
 
@@ -359,7 +365,6 @@ class YutoKun():
 			if response is not None:
 				response = response.strip()
 				await self._save_message("Yuto-kun: " + response, data["timestamp"])
-				self._logger.info(f"Yuto-kun: {response}")
 
 		else: # Just append our chat
 			await self._save_message(new_chat, data["timestamp"])
@@ -415,7 +420,6 @@ class YutoKun():
 			
 			self._event_history.append(new_event)
 
-		
 		if rating >= self.EVENT_REACT_THRESHOLD:
 			facts_to_send = []
 			memories = []
@@ -426,13 +430,17 @@ class YutoKun():
 			facts_to_send = await facts_task
 			memories = await memories_task
 
+			response = None
 			message = self._create_message(data["metadata"]["event_summary"], "EVENT", memories, facts_to_send)
-			response = await self._trigger_response(message)
+
+			if self._twilli_is_speaking is True:
+				self._logger.info("Twilli is speaking! Not processing screen capture")
+			else:
+				response = await self._trigger_response(message)
 
 			if response is not None:
 				response = response.strip()
 				await self._save_message("Yuto-kun: " + response, data["timestamp"])
-				self._logger.info(f"Yuto-kun: {response}")
 
 	##########################################################################################
 	# Process voice_recorder input
@@ -471,7 +479,7 @@ class YutoKun():
 			message = self._create_message(event_text, "EVENT")
 			response = await self._trigger_response(message)
 
-			await self._save_message("[EVENT] " + event_text, timestamp=helpers.get_timestamp(), noteworthiness=2)
+			await self._save_message("[EVENT] " + event_text, timestamp=helpers.get_timestamp(), noteworthiness=1)
 
 			if response is not None:
 				await self._save_message("Yuto-kun: " + response, timestamp=helpers.get_timestamp())
@@ -492,8 +500,10 @@ class YutoKun():
 		prefixed_message_history = ["Twilli: Hey Yuto-kun!", "Yuto-kun: Hi Twilli!"] # helps with resolving corefs
 		prefixed_message_history += list(self._message_history)[-10:] # Prefix message history to help coreference resolution
 
+		timer = helpers.get_timer()
 		query_text = await self._text_analysis.resolve_corefs(prefixed_message_history, message_text)
 		facts = await self._vector_database.query_fact(query_text)
+		self._logger.debug(f"Time taken to query facts: {timer.get_time_elapsed()}")
 
 		facts_to_send = []
 		for fact in facts:
@@ -509,64 +519,64 @@ class YutoKun():
 		prefixed_message_history = ["Twilli: Hey Yuto-kun!", "Yuto-kun: Hi Twilli!"] # helps with resolving corefs
 		prefixed_message_history += list(self._message_history)[-10:] # Prefix message history to help coreference resolution
 
+
+		timer = helpers.get_timer()
 		query_text = await self._text_analysis.resolve_corefs(prefixed_message_history, message_text)
-		memory = await self._vector_database.query_memory(query_text)
-		
+		memories = await self._vector_database.query_memory(query_text)
+		self._logger.debug(f"Time taken to query memories: {timer.get_time_elapsed()}")
+
 		memories_to_send = []
-		for memory in memories_to_send:
+		for memory in memories:
 			if memory["score"] > self.MEMORY_SIMILARITY_THRESHOLD:
 				memories_to_send.append(memory["text"])
-			self._logger.info(f"Memory {memory['text']} with score {memory['score']}")
 			
 		return memories_to_send
 
 	##########################################################################################
 	# Saves message to the histories
 	##########################################################################################
-	async def _save_message(self, message, timestamp, noteworthiness=None):
+	async def _save_message(self, message, timestamp:datetime, noteworthiness=None):
 		async with self._entire_message_history_lock:	
 			self._message_history.append(message)
-			self._entire_message_history.append({"message": message, "timestamp": timestamp, "noteworthiness": noteworthiness})
-			self._message_history_file.write(timestamp.isoformat() + ": " + message + "\n")
+			if noteworthiness is not None:
+				self._entire_message_history.append({"message": message, "timestamp": timestamp, "noteworthiness": noteworthiness})
+				self._message_history_file.write(timestamp.isoformat() + f": (Noteworthiness: {noteworthiness}) " + message + "\n")
+			else:
+				self._entire_message_history.append({"message": message, "timestamp": timestamp})
+				self._message_history_file.write(timestamp.isoformat() + ": " + message + "\n")
 	
 	##########################################################################################
 	# Saves message to the histories
 	##########################################################################################
 	async def _save_to_memories(self):
 		if len(self._message_history) == 0:
-			self._logger.info(f"[TRIED TO SAVE MEMORIES BUT NO MESSAGES TO SAVE]")
+			self._logger.warning(f"[TRIED TO SAVE MEMORIES BUT NO MESSAGES TO SAVE]")
 			return
 		
 		async with self._entire_message_history_lock:
 			message_to_summarize = []
-			big_events = []
 
 			for message in self._entire_message_history:
 				message_to_summarize.append(message["timestamp"].isoformat() + "Z: " + message["message"])
-				
-					# Collect events that are noteworthy
-				if message["message"].startswith("[EVENT]") and message["noteworthiness"] >= self.EVENT_MEMORY_THRESHOLD:
-					big_events.append(message)
 
-			self._logger.info(f"[SUMMARIZING MEMORIES]")
+			self._logger.info(f"Summarizing Memories!")
 			response = await self._gemini.aio.models.generate_content(
 				model='gemini-2.0-flash',
 				contents=message_to_summarize,
 				config=types.GenerateContentConfig(system_instruction=prompts.MEMORY_SUMMARIZER,
 									   			   temperature=0.0)
 			)
-			self._logger.info(f"Memory Summary: {response.text}")
-
-			memories_to_upsert = []
-			memory = await self._vector_database.create_memory(response.text, self._entire_message_history[0]["timestamp"])
-			memories_to_upsert.append(memory)
-
-			for event in big_events:	
-				memory = await self._vector_database.create_memory(f"On event: {event['message']}", event["timestamp"])
-				self._logger.info(f"[BIG EVENT RECORDED]: {event['message']}")
-				memories_to_upsert.append(memory)
-
-			await self._vector_database.upsert(memories_to_upsert, self._vector_database.memories_namespace)
+			rating_response = await self._gemini.aio.models.generate_content(
+				model='gemini-2.0-flash',
+				contents=response.text,
+				config=types.GenerateContentConfig(system_instruction=prompts.MEMORY_RATER,
+									   			   temperature=0.0)
+			)
+	
+			self._logger.info(f"Memory Summary: {response.text}, Rating: {rating_response.text}")
+			memory = await self._vector_database.create_memory(response.text, "chunk", self._entire_message_history[0]["timestamp"], int(rating_response.text))
+			await self._vector_database.upsert([memory], self._vector_database.memories_namespace)
+			
 			self._entire_message_history.clear()
 
 	##########################################################################################

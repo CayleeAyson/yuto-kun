@@ -11,6 +11,11 @@ import yuto_facts
 
 import datetime
 from datetime import datetime, timezone, timedelta, date
+
+import uuid
+
+from torch import Tensor
+
 ##########################################################################################
 # VectorEmbedding
 ##########################################################################################
@@ -29,8 +34,6 @@ class VectorDatabase:
 		self.facts_namespace = facts_namespace
 		self.memories_namespace = memories_namespace
 
-		self._current_memory_id = 9999999999
-	
 		self._text_analysis = TextAnalysis()
 		self._logger = helpers.init_logger(__name__, self.__class__.__name__)
 
@@ -48,7 +51,6 @@ class VectorDatabase:
 			raise
 
 		self._index = self._pinecone.IndexAsyncio(self._index_host_name)
-		self._current_chunk_memory_id = (await self._index.describe_index_stats())["namespaces"]["memories"]["vector_count"]
 
 		if __name__ == "__main__":
 			await self._text_analysis.start()
@@ -73,8 +75,8 @@ class VectorDatabase:
 	##########################################################################################
 	# Queries the index for a vector
 	##########################################################################################
-	async def query(self, vector, namespace=None, filter={}, include_metadata=True, top_k=3):
-		response = await self._index.query(vector=vector, 
+	async def query(self, embedding:Tensor, namespace=None, filter={}, include_metadata=True, top_k=3):
+		response = await self._index.query(vector=embedding.tolist(), 
 										   namespace=namespace,
 										   include_metadata=include_metadata, 
 										   top_k=top_k,
@@ -104,8 +106,8 @@ class VectorDatabase:
 		if "explicate" in fact_data:
 			metadata["explicate"] = fact_data["explicate"]
 
-		fact_vector = {"id": f"fact_{fact_data['id']}", 
-					   "values": embedding,
+		fact_vector = {"id": f"{fact_data['id']}", 
+					   "values": embedding.tolist(),
 					   "metadata": metadata}
 		
 		return fact_vector
@@ -114,17 +116,18 @@ class VectorDatabase:
 	# Creates a memory
 	#  - Returns a formated vector to be upserted
 	##########################################################################################
-	async def create_memory(self, memory_text:str, memory_type:str, timestamp:datetime, memory_id=None):
+	async def create_memory(self, memory_text:str, memory_type:str, timestamp:datetime, noteworthiness:int, memory_id=None):
 		if memory_id is not None:
 			memory_id_to_use = memory_id
-		else:
-			memory_id_to_use = self._current_memory_id
+
+		guid = uuid.uuid4()
+		memory_id_to_use = guid.int
 
 		self._logger.info(f"Creating memory: {memory_id_to_use}")
 
 		embedding = await self._text_analysis.embed(memory_text)
 		memory_vector = {"id": f"memory_{memory_id_to_use}",
-						 "values": embedding,
+						 "values": embedding.tolist(),
 						 "metadata": {"text": memory_text, 
 									  "timestamp_iso": timestamp.isoformat() + 'Z',
 									  "memory_type": memory_type,
@@ -132,10 +135,10 @@ class VectorDatabase:
 									  "month": timestamp.month,
 									  "week": timestamp.isocalendar()[1],
 									  "day": timestamp.day,
-									  "hour": timestamp.hour}}
-		
-		if memory_id is None:
-			self._current_memory_id += 1
+									  "hour": timestamp.hour,
+									  "noteworthiness": noteworthiness
+									  }
+									}
 
 		return memory_vector
 	
@@ -150,7 +153,7 @@ class VectorDatabase:
 			query = query.split(":", 1)[1].strip()
 
 		embedding = await self._text_analysis.embed(query, "query")
-		response = await self.query(embedding.tolist(), self.facts_namespace, top_k=top_k)
+		response = await self.query(embedding, self.facts_namespace, top_k=top_k)
 		
 		self._logger.debug(f"Query fact: {query}")
 
@@ -186,7 +189,7 @@ class VectorDatabase:
 		self._logger.debug(f"Query memory: {query}, filters: {filters}")
 		
 		embedding = await embedding_task
-		response = await self.query(embedding.tolist(), 
+		response = await self.query(embedding, 
 							  		self.memories_namespace, 
 									top_k=top_k, 
 									filter=filters)
@@ -206,6 +209,15 @@ class VectorDatabase:
 
 		return memories
 	
+	async def retrieve_last_memory(self):
+		now = datetime.now(timezone.utc)
+		dummy_vector = [0.1] * 1024
+		memory_filter = self._get_memory_filters(now, {"YEAR", "MONTH", "WEEK", "DAY"})
+		
+		response = []
+		while len(response) == 0:
+			response = await self.query(None, self.memories_namespace, top_k=100)
+			
 	##########################################################################################
 	# Makes a filter for the memory database based on the inferred time
 	##########################################################################################
@@ -250,6 +262,14 @@ class VectorDatabase:
 		
 		await self.upsert(fact_vectors, self.facts_namespace)
 
+	##########################################################################################
+	# Upserts the entire fact dataset
+	##########################################################################################
+	async def summarize_memories(self):
+		self._logger.info("Summarizing memories...")
+
+		today = datetime.now(timezone.utc)
+
 
 ##########################################################################################
 # Test functions
@@ -286,7 +306,6 @@ async def main():
 	vector_db = VectorDatabase()
 	try:
 		await vector_db.start()
-		await test_memory_queries(vector_db)
 
 	finally:
 		await vector_db.stop()

@@ -37,8 +37,13 @@ facts_data = [
 		"categories": ["yuto-kun", "lore"]
 	},
 	{
-		"text": "Yuto-kun watched Arcane for the first time on February 18th, 2024",
+		"text": "Yuto-kun watched Arcane for the first time on February 18th, 2024.",
 		"addendum": "Though, it was only 7 minutes of one episode.",
+		"categories": ["yuto-kun", "lore"]
+	},
+    {
+		"text": "Yuto-kun created his first memory on February 20th, 2024.",
+        "addendum": "Yuto-kun was able to remember his first memory on February 22nd, 2024.",
 		"categories": ["yuto-kun", "lore"]
 	},
 	{

@@ -385,35 +385,39 @@ class TextAnalysis:
 			return None, {None}
 
 		if len(date_entities) == 1:
-			if date_entities[0].label_ in ["TIME_OF_DAY"]: # Does nothing right now
+			entity_label = date_entities[0].label_
+
+			if entity_label in ["TIME_OF_DAY"]: # Does nothing right now
 				target_date = reference_time.replace(hour=0, minute=0, second=0, microsecond=0)
 				return target_date, {"DAY"}
 
+			entity_text = date_entities[0].text.lower()
+			
 				# Parser cant handle these properly, so we do em manually
 				# Last Tuesday, means "Last week tuesday"
-			if date_entities[0].label_ in ["CLOSE_RELATIVE_WEEK"]:
-				if "last" in date_entities[0].text:
+			if entity_label in ["CLOSE_RELATIVE_WEEK"]:
+				if "last" in entity_text:
 					week_start = reference_time - relativedelta(weeks=1, weekday=0) # Monday of last week
-				elif "next" in date_entities[0].text:
+				elif "next" in entity_text:
 					week_start = reference_time + relativedelta(weeks=1, weekday=0)
-				elif "this" in date_entities[0].text:
+				elif "this" in entity_text:
 					week_start = reference_time.replace(weekday=0)
 				
-				day_of_week = next((day for day in NAMES_OF_DAYS if day in date_entities[0].text.lower()), None)
+				day_of_week = next((day for day in NAMES_OF_DAYS if day in entity_text), None)
 				target_day_index = NAMES_OF_DAYS.index(day_of_week)
 				target_date = week_start + relativedelta(days=target_day_index)
 				return target_date, {"YEAR", "MONTH", "WEEK", "DAY"}
 			
 				# Last June means "June of last year"
-			elif date_entities[0].label_ in ["CLOSE_RELATIVE_MONTH"]:
-				if "last" in date_entities[0].text:
+			elif entity_label in ["CLOSE_RELATIVE_MONTH"]:
+				if "last" in entity_text:
 					target_date = reference_time - relativedelta(years=1)
-				elif "next" in date_entities[0].text:
+				elif "next" in entity_text:
 					target_date = reference_time + relativedelta(years=1)
 				else:
 					target_date = reference_time
 
-				month = next((month for month in NAMES_OF_MONTHS if month in date_entities[0].text.lower()), None)
+				month = next((month for month in NAMES_OF_MONTHS if month in entity_text), None)
 				target_month_index = NAMES_OF_MONTHS.index(month) % 12 # Our list of months is repeated twice
 				target_date = target_date.replace(month=target_month_index)
 
@@ -425,28 +429,28 @@ class TextAnalysis:
 					# If the date is just "January, or Tuesday", we only activate those parts
 					# e.g. "January" could mean any january, so we don't activate the year
 					# or "Every tuesday" could mean any tuesday, so we don't activate the month or year
-				if date_entities[0].label_ in ["YEAR", "RELATIVE_YEAR"]:
+				if entity_label in ["YEAR", "RELATIVE_YEAR"]:
 					activated_parts = {"YEAR"}
-				elif date_entities[0].label_ in ["MONTH"]:
+				elif entity_label in ["MONTH"]:
 					activated_parts = {"MONTH"}
-				elif date_entities[0].label_ in ["DAY_OF_MONTH", "DAY_OF_WEEK"]:
+				elif entity_label in ["DAY_OF_MONTH", "DAY_OF_WEEK"]:
 					activated_parts = {"DAY"}
 
 					# Relative time entities include their subparts
 					# e.g. "1 weeks ago" means specifically 1 weeks ago, probably in the same month and year
-				elif date_entities[0].label_ in ["RELATIVE_MONTH"]:
+				elif entity_label in ["RELATIVE_MONTH"]:
 					activated_parts = {"YEAR", "MONTH"}
-				elif date_entities[0].label_ in ["RELATIVE_WEEK"]:
+				elif entity_label in ["RELATIVE_WEEK"]:
 					activated_parts = {"YEAR", "MONTH", "WEEK"}
-				elif date_entities[0].label_ in ["RELATIVE_DAY", "CLOSE_RELATIVE_DAY"]:
+				elif entity_label in ["RELATIVE_DAY", "CLOSE_RELATIVE_DAY"]:
 					activated_parts = {"YEAR", "MONTH", "WEEK", "DAY"}
 
-				elif date_entities[0].label_ == "RELATIVE_DATE":
-					if "week" in date_entities[0].text.lower():
+				elif entity_label == "RELATIVE_DATE":
+					if "week" in entity_text:
 						activated_parts = {"YEAR", "MONTH", "WEEK"}
-					elif "month" in date_entities[0].text.lower():
+					elif "month" in entity_text:
 						activated_parts = {"YEAR", "MONTH"}
-					elif "year" in date_entities[0].text.lower():
+					elif "year" in entity_text:
 						activated_parts.add("YEAR")
 
 				parsed_date = dateparser.parse(date_entities[0].text, settings={'RELATIVE_BASE': reference_time})
@@ -522,49 +526,9 @@ class TextAnalysis:
 						target_date = target_date + relativedelta(days=NAMES_OF_DAYS.index(ent.text.lower()))
 					elif ent.label_ == "TIME_OF_DAY": # Does nothing right now
 						target_date = target_date.replace(hour=0, minute=0, second=0)
-						
 
 			return target_date, activated_parts
-				
-	##########################################################################################
-	# Infer the granularity of a date from a sentence
-	#   return: the granularity of the date (year, month, week, day, hour)
-	##########################################################################################	
-	async def infer_date_granularity(self, sentence:str) -> str:
-		granularity_keywords = {
-			"year":  ["year", "year's", "2025"],
-			"month": ["month", "month's", 
-			 		  "january", "february", "march", "april", "may", "june", "july", 
-					  "august", "september", "october", "november", "december"],
-			"week":  ["week", "week's"],
-			"day":   ["day", "day's", "night", "night's", "yesterday", "today", "tomorrow", "tonight", "morning", "afternoon", "evening",
-		   			  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"],
-			"hour":  ["hour", "hour's", "at", "minutes", "o'clock", "am", "pm", "around", "about", "past"]
-		}	
-		
-		# Check if there's a year in the sentence
-		year_matches = re.findall(r'\b(\d{4})\b', sentence)
-		has_year = False
-		for match in year_matches:
-			year = int(match)
-			if 1000 <= year <= 2050:
-				has_year = True
-			
-		if any(keyword in sentence.lower() for keyword in granularity_keywords["hour"]):
-			detected_granularity = "hour"
-		elif any(keyword in sentence.lower() for keyword in granularity_keywords["day"]) or re.search(r'\d+\s*th', sentence, re.IGNORECASE): # Checks for "th" in a number
-			detected_granularity = "day"
-		elif any(keyword in sentence.lower() for keyword in granularity_keywords["week"]):
-			detected_granularity = "week"
-		elif any(keyword in sentence.lower() for keyword in granularity_keywords["month"]):
-			detected_granularity = "month"
-		elif any(keyword in sentence.lower() for keyword in granularity_keywords["year"]) or has_year:
-			detected_granularity = "year"
-		else:
-			detected_granularity = None # No explicit granularity keywords found, could be "all time"
 
-		return detected_granularity
-	
 ##########################################################################################
 # Test functions
 ##########################################################################################
