@@ -162,12 +162,12 @@ class VTubeClient:
 			"requestID": "SomeID",
 			"messageType": "ItemUnloadRequest",
 				"data": {
-					"unloadAllInScene": False,
-					"unloadAllLoadedByThisPlugin": True,
-					"allowUnloadingItemsLoadedByUserOrOtherPlugins": True
+				"unloadAllInScene": False,
+				"unloadAllLoadedByThisPlugin": True,
+				"allowUnloadingItemsLoadedByUserOrOtherPlugins": True
 				}
 		}
-		asyncio.create_task(self._web_socket.send(json.dumps(unload_request)))
+		await self._web_socket.send(json.dumps(unload_request))
 
 			# Create subtitle image
 		image = Image.new("RGBA", (800, 500), (0, 0, 0, 0))
@@ -222,7 +222,7 @@ class VTubeClient:
 			}
 		}
 
-		asyncio.create_task(self._web_socket.send(json.dumps(load_request)))
+		await self._web_socket.send(json.dumps(load_request))
 
 ##########################################################################################
 # Main test driver
