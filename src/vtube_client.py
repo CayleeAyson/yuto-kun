@@ -162,23 +162,22 @@ class VTubeClient:
 			"requestID": "SomeID",
 			"messageType": "ItemUnloadRequest",
 				"data": {
-				"unloadAllInScene": False,
-				"unloadAllLoadedByThisPlugin": True,
-				"allowUnloadingItemsLoadedByUserOrOtherPlugins": True
+					"unloadAllInScene": False,
+					"unloadAllLoadedByThisPlugin": True,
+					"allowUnloadingItemsLoadedByUserOrOtherPlugins": True
 				}
 		}
-		await self._web_socket.send(json.dumps(unload_request))
-		response = await self._web_socket.recv()
-		print(json.loads(response))
+		asyncio.create_task(self._web_socket.send(json.dumps(unload_request)))
+
 			# Create subtitle image
-		image = Image.new("RGBA", (500, 200), (0, 0, 0, 0))
+		image = Image.new("RGBA", (800, 500), (0, 0, 0, 0))
 		draw = ImageDraw.Draw(image)
-		font = ImageFont.truetype("./res/Atma/Atma-Regular.ttf", 50)
+		font = ImageFont.truetype("./res/Atma/Atma-Regular.ttf", 20)
 		bbox = draw.textbbox((0, 0), text, font=font)
 		text_width = bbox[2] - bbox[0]
 		text_height = bbox[3] - bbox[1]
-		x = (500 - text_width) / 2
-		y = (200 - text_height) / 2
+		x = (800 - text_width) / 2
+		y = (500 - text_height) / 2
 
 			# Draw the text with outline
 		draw.text(
@@ -186,7 +185,7 @@ class VTubeClient:
 			text,
 			font=font,
 			fill="white",
-			stroke_width=4,
+			stroke_width=1,
 			stroke_fill="black" 
 		)
 
@@ -194,7 +193,7 @@ class VTubeClient:
 		img_byte_arr = io.BytesIO()
 		image.save(img_byte_arr, format='PNG')
 		img_byte_arr = img_byte_arr.getvalue()
-		image.show()
+
 		# Encode to base64
 		base64_encoded_image = base64.b64encode(img_byte_arr).decode('utf-8')
 		load_request = {
@@ -208,7 +207,7 @@ class VTubeClient:
 				"positionY": 0,
 				"size": 0.55,
 				"rotation": 0,
-				"fadeTime": 0.5,
+				"fadeTime": 0,
 				"order": 4,
 				"failIfOrderTaken": False,
 				"smoothing": 0,
@@ -223,9 +222,7 @@ class VTubeClient:
 			}
 		}
 
-		await self._web_socket.send(json.dumps(load_request))
-		response = await self._web_socket.recv()
-		print(json.loads(response))
+		asyncio.create_task(self._web_socket.send(json.dumps(load_request)))
 
 ##########################################################################################
 # Main test driver

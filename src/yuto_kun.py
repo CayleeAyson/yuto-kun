@@ -214,13 +214,13 @@ class YutoKun():
 			self._is_running_command = True
 			
 			message = await run_command()
-			await self._check_waiting_for_done_speaking()
+			await self._speech_synthesizer.wait_till_done_speaking()
 
 			self._is_running_command = False
 
 		if self._is_running_command is True or self._is_speaking is True:
 			if wait_till_done_speaking is True:
-				await self._check_waiting_for_done_speaking()
+				await self._speech_synthesizer.wait_till_done_speaking()
 			else:
 				self._logger.info(f"Tried to trigger a response, but Yuto-Kun is speaking or running a command!")
 				return None
@@ -278,7 +278,7 @@ class YutoKun():
 		
 			# Trigger avatar responses
 
-			self._speech_synthesizer.start_streaming_tts(text_response)
+			helpers.fire_and_forget(self._speech_synthesizer.synthesize_speech, text_response)
 			helpers.fire_and_forget(self._await_speech_to_text)
 			helpers.fire_and_forget(self._animate_vtuber, emotes)
 
@@ -330,6 +330,7 @@ class YutoKun():
 			# Find relevant memories, might aid in determining will_respond
 			###################################################################
 		directed_at = response.text.strip()
+		will_respond = False
 
 		if directed_at == "[YUTO]": # Always respond to direct messages
 			will_respond = True
@@ -341,8 +342,10 @@ class YutoKun():
 			#  - Things that conflict with his bliefs
 			#  - Related to his favorite topics
 		elif directed_at == "[CHAT]":
-			will_respond = False
-
+			for fact in facts_to_send: # Basic check to see if fact is about him
+				if "categories" in fact and "yuto-kun" in fact["categories"]:
+					will_respond = True
+	
 			# Decide based on how much Yuto wants to interject
 			#  - Things that conflict with his beliefs
 			#  - Related to his favorite topics
@@ -351,12 +354,9 @@ class YutoKun():
 			for fact in facts_to_send: # Basic check to see if fact is about him
 				if "categories" in fact and "yuto-kun" in fact["categories"]:
 					will_respond = True
-				else:
-					will_respond = False
 
 		else: # Not a valid response
 			directed_at = "[INVALID SPEAKING TARGET]"
-			will_respond = False
 			self._logger.warning("Message directed at an Invalid speaking target")
 
 		self._logger.info(f"Message directed at: {directed_at}. Yuto-kin responds: {will_respond}")
@@ -449,20 +449,6 @@ class YutoKun():
 				await self._save_message("Yuto-kun: " + response, data["timestamp"])
 
 	##########################################################################################
-	# Grabs Yuto-kun's current transcription and sends it to the VTube client to make 
-	# subtitles
-	##########################################################################################
-	async def _manage_subtitles(self):
-		while True:
-			print(f"Current transcription: {self._current_transcription}")
-			if self._speech_synthesizer.get_current_transcription() != self._current_transcription:
-				self._current_transcription = self._speech_synthesizer.get_current_transcription()
-
-				await self._vtube_client.create_subtitles(self._current_transcription)
-
-			await asyncio.sleep(0.1)
-
-	##########################################################################################
 	# Sets is_speaking while speech_to_text is playing
 	##########################################################################################
 	async def _await_speech_to_text(self):
@@ -475,12 +461,6 @@ class YutoKun():
 		self._is_speaking = False
 
 		self._time_since_last_response = 0
-
-	async def _check_waiting_for_done_speaking(self):
-		while True:
-			if self._is_speaking is False:
-				break
-			await asyncio.sleep(0.25)
 
 	##########################################################################################
 	# Checks if we've been idling and then triggers a response
@@ -508,6 +488,20 @@ class YutoKun():
 	##########################################################################################
 	async def _animate_vtuber(self, emotes):		
 		pass
+
+
+	##########################################################################################
+	# Grabs Yuto-kun's current transcription and sends it to the VTube client to make 
+	# subtitles
+	##########################################################################################
+	async def _manage_subtitles(self):
+		while True:
+			if self._speech_synthesizer.get_current_spoken_text() != self._current_transcription:
+				self._current_transcription = self._speech_synthesizer.get_current_spoken_text()
+
+				await self._vtube_client.create_subtitles(self._current_transcription)
+
+			await asyncio.sleep(0.1)
 
 	##########################################################################################
 	# Gets relevant facts

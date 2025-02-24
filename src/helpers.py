@@ -35,6 +35,14 @@ async def run_periodically(coroutine, period_length, *args, **kwargs):
 		await asyncio.sleep(delay)
 
 ##########################################################################################
+# Set a coroutine to run forever
+##########################################################################################
+async def run_forever(coroutine, wait_time, *args, **kwargs):
+	while True:
+		await coroutine(*args, **kwargs)
+		await asyncio.sleep(wait_time)
+
+##########################################################################################
 # Normalizes a value in a range
 # Normalize, clamp between 0, 1, and add +1e-9 to avoid div by zero
 ##########################################################################################
