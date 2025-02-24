@@ -83,6 +83,8 @@ class YutoKun():
 
 		self._twilli_is_speaking = False
 
+		self._current_transcription = ""
+
 			# Yuto's commands
 		self.describe_screen = None
 		self.get_hovered_object = None
@@ -129,6 +131,7 @@ class YutoKun():
 	##########################################################################################
 	async def run(self):
 		async with asyncio.TaskGroup() as tg:
+			tg.create_task(self._manage_subtitles())
 			tg.create_task(helpers.run_periodically(self._check_idle_response, 5.0, 5.0))
 
 			await asyncio.sleep(self.MEMORY_SAVE_TIME)
@@ -446,8 +449,18 @@ class YutoKun():
 				await self._save_message("Yuto-kun: " + response, data["timestamp"])
 
 	##########################################################################################
-	# Process voice_recorder input
+	# Grabs Yuto-kun's current transcription and sends it to the VTube client to make 
+	# subtitles
 	##########################################################################################
+	async def _manage_subtitles(self):
+		while True:
+			print(f"Current transcription: {self._current_transcription}")
+			if self._speech_synthesizer.get_current_transcription() != self._current_transcription:
+				self._current_transcription = self._speech_synthesizer.get_current_transcription()
+
+				await self._vtube_client.create_subtitles(self._current_transcription)
+
+			await asyncio.sleep(0.1)
 
 	##########################################################################################
 	# Sets is_speaking while speech_to_text is playing

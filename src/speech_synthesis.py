@@ -38,6 +38,8 @@ class SpeechSynthesizer:
 		
 		self._is_streaming = False
 
+		self._current_transcription = ""
+
 		self._logger = helpers.init_logger(__name__, self.__class__.__name__)
 
 	##########################################################################################
@@ -67,7 +69,7 @@ class SpeechSynthesizer:
 								   "riff-48khz-16bit-mono-pcm")
 		self._engine.set_emotion(self.style)
 
-		self._stream = TextToAudioStream(self._engine, output_device_index=device_index)
+		self._stream = TextToAudioStream(self._engine, output_device_index=device_index, on_character=self._on_character_synthesized)
 
 	##########################################################################################
 	# Stops the speech synthesizer
@@ -99,6 +101,14 @@ class SpeechSynthesizer:
 		self._logger.debug(f"Sentence synthesized: {sentence}")
 		self._is_streaming = False
 
+	##########################################################################################
+	# Character
+	##########################################################################################
+	def _on_character_synthesized(self, character):
+		self._current_transcription += character
+
+	def get_current_transcription(self):
+		return self._current_transcription
 	##########################################################################################
 	# Will wait until done speaking, then return
 	##########################################################################################

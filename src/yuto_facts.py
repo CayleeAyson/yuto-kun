@@ -46,6 +46,10 @@ facts_data = [
         "addendum": "Yuto-kun was able to remember his first memory on February 22nd, 2024.",
 		"categories": ["yuto-kun", "lore"]
 	},
+        {
+		"text": "Yuto-kun was able to remember his first memory on February 22nd, 2024.",
+		"categories": ["yuto-kun", "lore"]
+	},
 	{
 		"text": "Yuto-kun expresses a desire to experience the world like a real human.",
 		"categories": ["yuto-kun", "persona"],
