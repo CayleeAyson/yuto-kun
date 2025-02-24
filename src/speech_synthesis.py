@@ -5,123 +5,144 @@ import numpy as np
 
 import helpers
 import asyncio
-
-from RealtimeTTS import TextToAudioStream, AzureEngine
-
-import pyaudio
-import logging
-
 ##########################################################################################
 # Speech Synthesizer
-#   - Uses RealtimeTTS to synthesize speech and play it
+#  - Uses azure's speech synthesis to convert text to speech
+#    See: https://learn.microsoft.com/en-us/azure/ai-services/speech-service/get-started-text-to-speech
 ##########################################################################################
 class SpeechSynthesizer:
 	def __init__(self, 
 				 voice="en-US-SerenaMultilingualNeural",
-				 pitch="+15",
+				 pitch="+15%",
 				 rate="1",
 				 style="Shy",
-				 device_name="CABLE Input (VB-Audio Virtual C",
-				 audio_format="riff-48khz-16bit-mono-pcm"):
+				 device_name="CABLE Input (VB-Audio Virtual Cable)",
+				 audio_format=speechsdk.SpeechSynthesisOutputFormat.Raw44100Hz16BitMonoPcm,
+				 subscription_key=os.environ.get('SPEECH_KEY'), 
+				 region=os.environ.get('SPEECH_REGION')):
 		
 			# Customizable parameters
-		self.voice=voice			      # The voice to use for the speech
-		self.pitch=pitch			      # The pitch of the speech
-		self.rate=rate				      # The rate of the speech
-		self.style=style			      # The style of the speech (whispering, etc.)
-		self.device_name = device_name    # The device to play the audio on
-		self._audio_format = audio_format # The audio format to use
+		self.pitch=pitch			   # The pitch of the speech
+		self.rate=rate				   # The rate of the speech
+		self.style=style			   # The style of the speech (whispering, etc.)
+		self.device_name = device_name # The device to play the audio on
 
-			# Speech synthesis engine
-		self._engine = None
-		self._stream = None
+			# Configure the speech synthesizer
+		self.speech_config = speechsdk.SpeechConfig(subscription=subscription_key, region=region)
+		self.speech_config.set_speech_synthesis_output_format(audio_format)
+		self.speech_config.speech_synthesis_voice_name = self._voice = voice
+
+			# Create the speech synthesizer
+		self._audio_output_callback = self.CustomPushAudioOutputCallback()
+		push_stream = speechsdk.audio.PushAudioOutputStream(self._audio_output_callback)
+		audio_config = speechsdk.audio.AudioOutputConfig(stream=push_stream)
+		self._synthesizer = speechsdk.SpeechSynthesizer(speech_config=self.speech_config, audio_config=audio_config)
 		
-		self._is_streaming = False
-
-		self._current_transcription = ""
-
 		self._logger = helpers.init_logger(__name__, self.__class__.__name__)
 
 	##########################################################################################
-	# Starts up the speech synthesizer
+	# Audio Output Callback
+	#  - Creates the buffer to hold the audio data
 	##########################################################################################
-	@helpers.log_start
-	async def start(self):
-		device_index = None
-		audio = pyaudio.PyAudio()
-		for i in range(audio.get_device_count()):
-			device_info = audio.get_device_info_by_index(i)
-			if device_info['name'].lower() == self.device_name.lower():
-				device_index = i
-				break
+	class CustomPushAudioOutputCallback(speechsdk.audio.PushAudioOutputStreamCallback):
+		def __init__(self):
+			super().__init__()
+			self.audio_buffer = bytearray()
+
+		def write(self, audio_buffer: memoryview):
+			self.audio_buffer.extend(audio_buffer)
+			return len(audio_buffer)
+
+		def get_audio_data(self):
+			return bytes(self.audio_buffer)
 		
-		audio.terminate()
-
-		if device_index is None:
-			self._logger.error(f"Could not find device with name {self.device_name}")
-			return
-
-		self._engine = AzureEngine(os.environ.get('SPEECH_KEY'), 
-							 	   os.environ.get('SPEECH_REGION'), 
-								   self.voice, 
-								   self.rate, 
-								   self.pitch, 
-								   "riff-48khz-16bit-mono-pcm")
-		self._engine.set_emotion(self.style)
-
-		self._stream = TextToAudioStream(self._engine, output_device_index=device_index, on_character=self._on_character_synthesized)
+		def clear_buffer(self):
+			self.audio_buffer = bytearray()
 
 	##########################################################################################
-	# Stops the speech synthesizer
+	# Set the voice
+	#  - List of voices:
+	# 	 https://speech.microsoft.com/portal/voicegallery
 	##########################################################################################
-	@helpers.log_stop
-	async def stop(self):
-		self.stop_audio()
-
-	def _get_device_index_by_name(device_name):
-		audio = pyaudio.PyAudio()
-		device_index = None
-		for i in range(audio.get_device_count()):
-			device_info = audio.get_device_info_by_index(i)
-			if device_info['name'] == device_name:
-				device_index = i
-				break
-		audio.terminate()
-		return device_index
+	def set_voice(self, voice):
+		self._voice = voice
+		self._synthesizer.SelectVoice(self._voice)
 
 	##########################################################################################
-	# Takes in a stream of text and starts playing the audio
+	# Starts the text-to-speech synthesis
+	#  - Uses SSML to control the speech synthesis
+	#    See: https://learn.microsoft.com/en-us/azure/ai-services/speech-service/speech-synthesis-markup-structure
 	##########################################################################################
-	def start_streaming_tts(self, generator):
-		self._is_streaming = True
-		self._stream.feed(generator)
-		self._stream.play_async(on_sentence_synthesized=self._on_sentence_synthesized)
+	async def text_to_speech_to_device(self, text):
+		text = text.replace("\n", "")
+		text = text.replace(",", "")
 
-	def _on_sentence_synthesized(self, sentence):
-		self._logger.debug(f"Sentence synthesized: {sentence}")
-		self._is_streaming = False
+		try:
+			ssml_text = f"""
+			<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="http://www.w3.org/2001/mstts" xml:lang="en-US">
+				<voice name="{self.speech_config.speech_synthesis_voice_name}">
+					<mstts:express-as style="{self.style}">
+						<prosody pitch="{self.pitch}" rate="{self.rate}" prunebreak="none">
+							{text}
+						</prosody>
+					</mstts:express-as>
+				</voice>
+			</speak>
+			"""
+			self._logger.debug("Attempting to synthesize speech")
+			
+				# Although the synthesis is asynchronous and non-blocking, getting the result isnt
+				# So we gotta run the "getting" on an asyncio thread and wait for it
+			future_result = self._synthesizer.speak_ssml_async(ssml_text)
+			result = await asyncio.to_thread(future_result.get)
 
-	##########################################################################################
-	# Character
-	##########################################################################################
-	def _on_character_synthesized(self, character):
-		self._current_transcription += character
+			if result.reason == speechsdk.ResultReason.SynthesizingAudioCompleted:
+				self._logger.debug("Speech synthesis succeeded.")
+				audio_data = self._audio_output_callback.get_audio_data()
+				self._play_audio_on_device(audio_data)
 
-	def get_current_transcription(self):
-		return self._current_transcription
+			elif result.reason == speechsdk.ResultReason.Canceled:
+				cancellation_details = result.cancellation_details
+				self._logger.warning("Speech synthesis canceled:", cancellation_details.reason)
+				
+				if cancellation_details.reason == speechsdk.CancellationReason.Error:
+					self._logger.error("Error details:", cancellation_details.error_details)
+
+		except Exception as e:
+			self._logger.error("An error occurred:", str(e))
+
 	##########################################################################################
 	# Will wait until done speaking, then return
 	##########################################################################################
 	async def wait_till_done_speaking(self):
-		while self._is_streaming:
-			await asyncio.sleep(0.1)
+		await asyncio.sleep(3)
+		await asyncio.to_thread(sd.wait)
+
+	##########################################################################################
+	# Starts the audio input stream
+	##########################################################################################
+	def _play_audio_on_device(self, audio_data):
+		devices = sd.query_devices()
+		device = next((d for d in devices if self.device_name.lower() in d['name'].lower()), None)
+
+		if not device:
+			self._logger.error(f"Device '{self.device_name}' not found.")
+			return
+
+		device_id = device['index']
+		self._logger.debug(f"Playing audio on device: {self.device_name} (ID: {device_id})")
+
+		audio_array = np.frombuffer(audio_data, dtype=np.int16)
+		sd.play(audio_array, samplerate=44100, device=device_id)
+	
+			# Clear audio buffer for the next voice message
+		self._audio_output_callback.clear_buffer()
 
 	##########################################################################################
 	# Stops voice
 	##########################################################################################
 	def stop_audio(self):
-		self._stream.stop()
-		self._is_streaming = False
+		sd.stop()
 
 ##########################################################################################
 # Main test driver
@@ -129,22 +150,8 @@ class SpeechSynthesizer:
 async def main():
 	TEXT = "This is a test of Azure Text-to-Speech being played on a specific device."
 
-	p = pyaudio.PyAudio()
-	info = p.get_host_api_info_by_index(0)
-	numdevices = info.get('deviceCount')
-
-	for i in range(0, numdevices):
-		if (p.get_device_info_by_host_api_device_index(0, i).get('maxOutputChannels')) > 0:
-			print("Input Device id ", i, " - ", p.get_device_info_by_host_api_device_index(0, i).get('name'))
-	p.terminate()
-	
 	tts_player = SpeechSynthesizer()
-	await tts_player.start()
-	tts_player.start_streaming_tts(TEXT)
-	
-	while True:
-		await asyncio.sleep(0.1)
-		
+	tts_player.text_to_speech_to_device(TEXT)
 
 if __name__ == "__main__":
 	asyncio.run(main())
