@@ -148,7 +148,7 @@ class VectorDatabase:
 	#   - subject: subject of statement or question
 	#   - returns a list of responses and their correspopnding similarity scores
 	##########################################################################################
-	async def query_fact(self, query:str, top_k=3):
+	async def query_fact(self, query:str, top_k=5):
 		if ":" in query: # Remove any speaker prefixes, otherwise it'll ruin similarity scores
 			query = query.split(":", 1)[1].strip()
 
@@ -182,6 +182,7 @@ class VectorDatabase:
 		async with asyncio.TaskGroup() as tg:
 			infer_task = tg.create_task(self._text_analysis.infer_datetime(query))
 			embedding_task = tg.create_task(self._text_analysis.embed(query, "query"))
+			date_phrase_task = tg.create_task(self._text_analysis.extract_date_phrase(query))
 		
 		target_datetime, activated_parts = await infer_task
 
@@ -194,14 +195,18 @@ class VectorDatabase:
 									top_k=top_k, 
 									filter=filters)
 
-			# If we're specifically asking for a memory, we should give it a boost
-		similarity_score_offset = 0.0
-		if "remember" in query.lower():
-			similarity_score_offset += 0.5
+		date_phrase = await date_phrase_task
 
 		memories = []
 		for match in response["matches"]:
-			memory = {"text": match["metadata"]["text"], 
+			if date_phrase is None:
+				memory_text = match["metadata"]["text"]
+				similarity_score_offset = 0.0
+			else: # Append the date phrase so Yuto knows that it's a memory that happened at that time
+				memory_text = date_phrase + ", " + match["metadata"]["text"]
+				similarity_score_offset = 0.7 # Add a little bit to the similarity score if we're talking about a specific time
+			
+			memory = {"text": memory_text, 
 					  "score": match["score"] + similarity_score_offset, 
 					  "timestamp_iso": match["metadata"]["timestamp_iso"]}
 		
@@ -209,11 +214,14 @@ class VectorDatabase:
 
 		return memories
 	
+	##########################################################################################
+	# Retrieves the last memory. Used to remind Yuto-kunw what happened last and how long ago
+	##########################################################################################
 	async def retrieve_last_memory(self):
 		now = datetime.now(timezone.utc)
-		dummy_vector = [0.1] * 1024
-		memory_filter = self._get_memory_filters(now, {"YEAR", "MONTH", "WEEK", "DAY"})
 		
+		memory_filter = self._get_memory_filters(now, {"YEAR", "MONTH", "WEEK", "DAY"})
+
 		response = []
 		while len(response) == 0:
 			response = await self.query(None, self.memories_namespace, top_k=100)
@@ -306,7 +314,7 @@ async def main():
 	vector_db = VectorDatabase()
 	try:
 		await vector_db.start()
-
+		await vector_db.upsert_all_facts()
 	finally:
 		await vector_db.stop()
 

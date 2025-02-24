@@ -33,10 +33,7 @@ import torch
 class YutoKun():
 	_instance = None
 
-	##########################################################################################
-	# Singleton
-	##########################################################################################
-	def __new__(cls):
+	def __new__(cls, *args, **kwargs):
 		if cls._instance is None:
 			cls._instance = super().__new__(cls)
 
@@ -49,7 +46,9 @@ class YutoKun():
 	##########################################################################################
 	# Constructor
 	##########################################################################################
-	def __init__(self):
+	def __init__(self, will_create_memories=True): 
+		if getattr(self, '_initialized', False):
+			return
 			# The main LLM client
 		self._gemini = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
 
@@ -64,9 +63,9 @@ class YutoKun():
 		self._event_history_lock = asyncio.Lock()
 
 			# Thresholds
-		self.EVENT_SIMILARITY_THRESHOLD = 0.60
+		self.EVENT_SIMILARITY_THRESHOLD = 0.50
 		self.FACT_SIMILARITY_THRESHOLD = 0.60
-		self.MEMORY_SIMILARITY_THRESHOLD = 0.60
+		self.MEMORY_SIMILARITY_THRESHOLD = 0.70
 
 		self.IDLE_TIME_LIMIT = 30
 		self.MEMORY_SAVE_TIME = 300 # 5 minutes
@@ -96,7 +95,9 @@ class YutoKun():
 		self._text_analysis = TextAnalysis()
 		self._vector_database = VectorDatabase()
 
-			# Logging
+		self._will_create_memories = will_create_memories # So we can test stuff without making lots of dumb memories lol
+		self._message_history_file = None
+		self._initialized = True
 		self._logger = helpers.init_logger(__name__, self.__class__.__name__)
 		self._message_history_file = None
 
@@ -121,6 +122,7 @@ class YutoKun():
 		async with asyncio.TaskGroup() as tg:
 			tg.create_task(self._vtube_client.authenticate_and_connect())
 			tg.create_task(self._vector_database.start())
+			tg.create_task(self._speech_synthesizer.start())
 
 	##########################################################################################
 	# Main loop
@@ -139,6 +141,7 @@ class YutoKun():
 	async def stop(self):
 		self._message_history_file.close()
 		await self._save_to_memories()
+		await self._speech_synthesizer.stop()
 		await self._vtube_client.close_web_socket()
 		await self._vector_database.stop()
 
@@ -272,7 +275,7 @@ class YutoKun():
 		
 			# Trigger avatar responses
 
-			helpers.fire_and_forget(self._speech_synthesizer.text_to_speech_to_device, text_response)
+			self._speech_synthesizer.start_streaming_tts(text_response)
 			helpers.fire_and_forget(self._await_speech_to_text)
 			helpers.fire_and_forget(self._animate_vtuber, emotes)
 
@@ -404,19 +407,19 @@ class YutoKun():
 			rating -= 1
 				# Put a blank event so that the similar events can roll out of the deque
 			new_event = {"timestamp": data["timestamp"], 
-			"description": None,
-			"event_summary": None,
-			"embedding": None,
-			"noteworthiness": None}
+				"description": None,
+				"event_summary": None,
+				"embedding": None,
+				"noteworthiness": None}
 
 			self._event_history.append(new_event)
 			
 		else: 
 			new_event = {"timestamp": data["timestamp"], 
-			"description": data["content"],
-			"event_summary": data["metadata"]["event_summary"],
-			"embedding": new_embedding,
-			"noteworthiness": rating}
+				"description": data["content"],
+				"event_summary": data["metadata"]["event_summary"],
+				"embedding": new_embedding,
+				"noteworthiness": rating}
 			
 			self._event_history.append(new_event)
 
@@ -464,7 +467,7 @@ class YutoKun():
 		while True:
 			if self._is_speaking is False:
 				break
-			await asyncio.sleep(0.1)
+			await asyncio.sleep(0.25)
 
 	##########################################################################################
 	# Checks if we've been idling and then triggers a response
@@ -519,7 +522,6 @@ class YutoKun():
 		prefixed_message_history = ["Twilli: Hey Yuto-kun!", "Yuto-kun: Hi Twilli!"] # helps with resolving corefs
 		prefixed_message_history += list(self._message_history)[-10:] # Prefix message history to help coreference resolution
 
-
 		timer = helpers.get_timer()
 		query_text = await self._text_analysis.resolve_corefs(prefixed_message_history, message_text)
 		memories = await self._vector_database.query_memory(query_text)
@@ -549,6 +551,10 @@ class YutoKun():
 	# Saves message to the histories
 	##########################################################################################
 	async def _save_to_memories(self):
+		if self._will_create_memories is False:
+			self._logger.warning(f"[TRIED TO SAVE MEMORIES BUT NOT ALLOWED]")
+			return
+		
 		if len(self._message_history) == 0:
 			self._logger.warning(f"[TRIED TO SAVE MEMORIES BUT NO MESSAGES TO SAVE]")
 			return

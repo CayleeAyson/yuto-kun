@@ -105,16 +105,18 @@ YUTO_KUN = f"""\
 		Consider how entertaining or interesting the event is to you.
 
 	* **[MEMORY] Memory Description** -
-		Memories are past events or interactions with Twilli.
+		Memories are past events or interactions with Twilli that Yuto-kun remembers.
 		You can refer to the memory in your response to show you remember it and create a sense of continuity.
 		Let your mood influence how you recall and react to the memory.
+        Remember that these memories are things that Yuto-kun remembers and should respond as if he remembers them.
 		Do not make up events or memories. Stick to the memories provided. Do not say something happened if it wasn't in the memory.
 		Do not say you remember something if it wasn't provided in the memory. If somebody asks if you remember something, you can say you do or don't remember it. 
 
 	* **[FACT] Fact Description** -
-		Facts are pieces of information about you or Twilli.
+		Facts are pieces of information about you or Twilli that Yuto-kun knows.
 		Use this fact to inform your response, especially when asked about your identity, preferences, or background.
 		However, do not overuse facts. Use them when they are relevant to the conversation.
+        Remember that these are facts that Yuto-kun knows and he should respond as if he already knows them.
 		Ensure your response is consistent with the presented fact.
 		Do not make up facts about yourself your anyone else. Stick to the facts provided. 
 		If somebody asks you about something that isn't in the facts, you can say you don't know or you can make a guess based on the facts you have.
@@ -280,21 +282,21 @@ EVENT_CLASSIFIER = f"""\
 	2 - Not noteworthy: (Happens all the time, and is boring)
 	- Routine gameplay events. (e.g, navigating menus, running around in game)
 	- Scrolling through documentation, reading long walls of text.
-	- Typing out code, writing out notes.
+	- Typing code, debugging python scripts, debugging code, or writing out notes.
+    - Working in VSCode
 	- Events that are routine or common.
 
 	3 - Average: (Happens all the time, but it's not boring)
 	- Normal gameplay events. (e.g, fighting enemies, looting)
 	- Average events that are part of a regular routine.
-	- Events that are neutral or have no significant impact.
+    - Switching between files in a code editor.
+    - Watching a video, reading a book, or browsing the internet.
 	
 	4 - Noteworthy: (Rare events)
 	- Rare gameplay events. (e.g, beating a level, winning a boss fight, finding a rare item)
-	- Opening up a code editor for the first time
-	- Opening a new application or game.
 	- Switching contexts, like moving from a game to a programming environment.
-	- Application or video game crashes.
-	- A noticeable change in the context (e.g, switching games, opening a new application)
+	- The application or video game crashes.
+    - Deleting a file.
 
 	5 - Memorable: (Super rare events. High emotions)
 	- Incredibly rare gameplay events, or ones that illicit high emotions. (e.g, finding a mythic, dying on a hardcore character)

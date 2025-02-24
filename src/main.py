@@ -36,6 +36,8 @@ sys.stderr.write = patched_stderr_write
 # Configure application logging
 ##########################################################################################
 def configure_logging():
+	logging.getLogger().setLevel(logging.WARNING)
+
 	logger = logging.getLogger("main")
 	logger.setLevel(logging.DEBUG)
 	logger.propagate = False
@@ -74,7 +76,7 @@ async def main():
 	logger = configure_logging()
 
 		# Main modules
-	yuto_kun = YutoKun()
+	yuto_kun = YutoKun(will_create_memories=False)
 	screen_capture = ScreenCapture()
 	voice_recorder = VoiceActivatedRecorder()
 	text_analysis = TextAnalysis()

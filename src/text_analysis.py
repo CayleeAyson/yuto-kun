@@ -356,9 +356,7 @@ class TextAnalysis:
 			self._logger.error("TextAnalysis not started!")
 
 		doc = await asyncio.to_thread(self._nlp, sentence)
-		date_entities = [ent.text for ent in doc.ents if ent.label_ in ["DATE", "TIME", "DATE_TIME", 
-																  		"RELATIVE_TIME", "RELATIVE_DAY", "RELATIVE_MONTH", 
-																		"DAY_OF_WEEK", "MONTH"]]
+		date_entities = [ent.text for ent in doc.ents if ent.label_ in NAMES_OF_DATETIME_TYPES]
 		
 		if date_entities:
 			date_phrase = " ".join(date_entities) # Combine extracted entities into a phrase (if multiple)
