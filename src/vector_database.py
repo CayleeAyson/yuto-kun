@@ -198,14 +198,18 @@ class VectorDatabase:
 		date_phrase = await date_phrase_task
 
 		memories = []
+		similarity_score_offset = 0.0
 		for match in response["matches"]:
 			if date_phrase is None:
 				memory_text = match["metadata"]["text"]
 				similarity_score_offset = 0.0
 			else: # Append the date phrase so Yuto knows that it's a memory that happened at that time
 				memory_text = date_phrase + ", " + match["metadata"]["text"]
-				similarity_score_offset = 0.7 # Add a little bit to the similarity score if we're talking about a specific time
+				similarity_score_offset += 0.7 # Add a little bit to the similarity score if we're talking about a specific time
 			
+			if "remember" in query.lower():
+				similarity_score_offset += 0.5
+
 			memory = {"text": memory_text, 
 					  "score": match["score"] + similarity_score_offset, 
 					  "timestamp_iso": match["metadata"]["timestamp_iso"]}

@@ -124,8 +124,6 @@ class YutoKun():
 			tg.create_task(self._vector_database.start())
 			tg.create_task(self._speech_synthesizer.start())
 
-		self._speech_synthesizer.set_finished_synthesizing_callback(self.speech_synthesizer_finished_callback)
-
 	##########################################################################################
 	# Main loop
 	##########################################################################################

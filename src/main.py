@@ -106,7 +106,7 @@ async def main():
 			tg.create_task(screen_capture.run())
 			tg.create_task(voice_recorder.run())
 	except asyncio.CancelledError:
-		logger.info("Main task cancelled (unlikely).")
+		logger.info("Closing application...")
 
 	finally:
 		logger.info("[STOPPING MODULES]")

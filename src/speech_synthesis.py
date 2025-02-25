@@ -75,7 +75,6 @@ class SpeechSynthesizer:
 			# Open file to write subtitles for OBS
 		self._subtitles_file = open("res\subtitles.txt", "w")
 
-
 	##########################################################################################
 	# Stops the speech synthesizer
 	##########################################################################################
@@ -160,7 +159,6 @@ class SpeechSynthesizer:
 		
 		await self.fade_subtitles()
 		self._is_playing = False
-		
 
 	##########################################################################################
 	# Will wait until done speaking, then return
@@ -236,7 +234,6 @@ class SpeechSynthesizer:
 
 			# Clear audio buffer for the next voice message
 		self._audio_output_callback.clear_buffer()
-		
 
 	##########################################################################################
 	# Stops voice

@@ -106,23 +106,6 @@ class VTubeClient:
 		self._logger.debug(json.loads(connect_response))
 		self._logger.info(f"Connection request accepted!")
 
-			# Request permission to load custom images
-		self._logger.info(f"Requesting permission to load custom images...")
-		request_permission = {
-			"apiName": "VTubeStudioPublicAPI",
-			"apiVersion": "1.0",
-			"requestID": "SomeID",
-			"messageType": "PermissionRequest",
-			"data": {
-				"requestedPermission": "LoadCustomImagesAsItems"
-			}
-		}
-
-		await self._web_socket.send(json.dumps(request_permission))
-		permission_response = await self._web_socket.recv()
-		self._logger.debug(json.loads(permission_response))
-		self._logger.info(f"Connection request accepted!")
-
 	##########################################################################################
 	# Closes websocket.
 	##########################################################################################

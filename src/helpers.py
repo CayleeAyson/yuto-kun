@@ -98,6 +98,7 @@ def log_start(func):
 	async def wrapper(self, *args, **kwargs):
 		self._logger.info(f"*** Starting {self.__class__.__name__} ***")
 		result = await func(self, *args, **kwargs)
+		
 		self._logger.info(f"*** Started {self.__class__.__name__} ***")
 		return result
 
