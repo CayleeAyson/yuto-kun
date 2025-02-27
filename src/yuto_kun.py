@@ -54,13 +54,15 @@ class YutoKun():
 
 			# Yuto's context
 		self._entire_history = []  # History of everything
-		self._message_history = deque(maxlen=100) # Context window of recent events and chats
+		self._message_history = deque(maxlen=1000) # Context window of recent events and chats
 		self._message_history_lock = asyncio.Lock()
 		self._entire_message_history = [] # History of all the messages sent to Yuto (events and chats)
 		self._entire_message_history_lock = asyncio.Lock()
 		
 		self._event_history = deque(maxlen=20) # A history of events. Used to compare similar events
 		self._event_history_lock = asyncio.Lock()
+
+		self._current_webcam_description = None
 
 			# Thresholds
 		self.EVENT_SIMILARITY_THRESHOLD = 0.50
@@ -139,11 +141,11 @@ class YutoKun():
 	##########################################################################################
 	@helpers.log_stop
 	async def stop(self):
-		self._message_history_file.close()
 		await self._save_to_memories()
 		await self._speech_synthesizer.stop()
 		await self._vtube_client.close_web_socket()
 		await self._vector_database.stop()
+		self._message_history_file.close()
 
 	##########################################################################################
 	# Gives Yuto context information.
@@ -170,6 +172,9 @@ class YutoKun():
 
 		elif source == "screen_capture":
 			await self._process_screen_capture_input(data)
+			
+		elif source == "webcam_capture":
+			await self._process_webcam_capture_input(data)
 
 	##########################################################################################
 	# Create a message and adds the relevent memories and moods to be sent to gemini
@@ -189,6 +194,9 @@ class YutoKun():
 		for fact in relevant_facts:
 			full_message += "[FACT] " + str(fact) + "\n"
 			
+		if self._current_webcam_description is not None:
+			full_message += "[WEBCAM] " + self._current_webcam_description + "\n"
+
 			# Append message
 		if message_type == "CHAT":
 			full_message += "[CHAT] " + message + "\n"
@@ -243,7 +251,12 @@ class YutoKun():
 					config=types.GenerateContentConfig(system_instruction=prompts.YUTO_KUN)
 				)
 			text_response = response.text
-			self._logger.info(f"Time taken: {timer.get_time_elapsed()} - Got Response:\n{text_response}")
+			try:
+				self._logger.info(f"Time taken: {timer.get_time_elapsed()} - Got Response:\n{text_response}")
+			except UnicodeEncodeError:
+				# Fall back to ASCII with replacement for characters that can't be encoded
+				ascii_text = text_response.encode('ascii', 'replace').decode('ascii')
+				self._logger.info(f"Time taken: {timer.get_time_elapsed()} - Got Response (non-ASCII chars replaced):\n{ascii_text}")
 
 				# Extract emotes from message
 			emotes = re.findall(r'\[EMOTE:\s*[^\]]+\]', text_response)
@@ -444,6 +457,12 @@ class YutoKun():
 			if response is not None:
 				response = response.strip()
 				await self._save_message("Yuto-kun: " + response, data["timestamp"])
+
+	##########################################################################################
+	# Process webcam events
+	##########################################################################################
+	async def _process_webcam_capture_input(self, data):
+		self._current_webcam_description = data["content"]
 
 	##########################################################################################
 	# Sets is_speaking while speech_to_text is playing

@@ -5,6 +5,7 @@ from yuto_kun import YutoKun
 from voice_recorder import VoiceActivatedRecorder
 from screen_capture import ScreenCapture
 from text_analysis import TextAnalysis
+from webcam_capture import WebcamCapture
 
 import logging
 import logging.config
@@ -76,10 +77,11 @@ async def main():
 	logger = configure_logging()
 
 		# Main modules
-	yuto_kun = YutoKun(will_create_memories=False)
+	yuto_kun = YutoKun(will_create_memories=True)
 	screen_capture = ScreenCapture()
 	voice_recorder = VoiceActivatedRecorder()
 	text_analysis = TextAnalysis()
+	webcam_capture = WebcamCapture()
 
 	loop = asyncio.get_running_loop()
 
@@ -91,6 +93,7 @@ async def main():
 			tg.create_task(text_analysis.start())
 			tg.create_task(screen_capture.start())
 			tg.create_task(voice_recorder.start())
+			tg.create_task(webcam_capture.start())
 
 	except* Exception as egroup:
 		for exc in helpers.extract_exceptions(egroup):
@@ -105,6 +108,8 @@ async def main():
 			tg.create_task(yuto_kun.run())
 			tg.create_task(screen_capture.run())
 			tg.create_task(voice_recorder.run())
+			tg.create_task(webcam_capture.run())
+
 	except asyncio.CancelledError:
 		logger.info("Closing application...")
 
@@ -128,6 +133,7 @@ async def main():
 
 		await screen_capture.stop()
 		await voice_recorder.stop()
+		await webcam_capture.stop()
 		await yuto_kun.stop()
 		await text_analysis.stop()
 

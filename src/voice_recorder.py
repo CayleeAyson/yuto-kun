@@ -108,7 +108,8 @@ class VoiceActivatedRecorder:
 
 		streaming_features = speech.StreamingRecognitionFeatures(interim_results=True)
 		self._streaming_config = cloud_speech_types.StreamingRecognitionConfig(config=self._recognition_config, 
-																		 	   streaming_features=streaming_features)
+																		 	   streaming_features=streaming_features,
+																			   )
 
 	##########################################################################################
 	# Main loop
@@ -163,7 +164,7 @@ class VoiceActivatedRecorder:
 						if result.is_final:
 							self._is_talking = False
 							helpers.fire_and_forget(self._handle_recognition_result, transcript)
-							if time.time() - start_time > self._stream_restart_time: # Restart stream if time elapsed
+							if loop.time() - start_time > self._stream_restart_time: # Restart stream if time elapsed
 								break
 						#else:
 							#self._logger.debug(f"Interim Transcript: {transcript}")
@@ -273,7 +274,7 @@ async def main():
 
 		await recorder.run()
 
-	except KeyboardInterrupt:
+	except asyncio.CancelledError:
 		print("\nKeyboard interrupt received. Exiting...")
 
 	finally:
