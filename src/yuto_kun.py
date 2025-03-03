@@ -70,9 +70,9 @@ class YutoKun():
 		self.MEMORY_SIMILARITY_THRESHOLD = 0.70
 
 		self.IDLE_TIME_LIMIT = 30
-		self.MEMORY_SAVE_TIME = 300 # 5 minutes
+		self.MEMORY_SAVE_TIME = 300 # How long untill we summarize past events into a memory (5 minutes)
 
-		self.EVENT_RECORD_THRESHOLD = 4 # Record to message history
+		self.EVENT_RECORD_THRESHOLD = 3 # Record to message history
 		self.EVENT_REACT_THRESHOLD = 4 # React to event
 		self.EVENT_MEMORY_THRESHOLD = 5 # Threshold to save to memory
 
@@ -131,8 +131,8 @@ class YutoKun():
 		last_memory = await self._vector_database.retrieve_last_memory()
 
 		if last_memory is not None:
-			self._logger.info(f"Last memory: {last_memory}")
-			await self._save_message("Here is the last thing you remember before being turned on:\n" + last_memory)
+			self._logger.info(f"Last memory: {last_memory['text']}")
+			await self._save_message("Here is the last thing you remember before being turned on:\n" + last_memory['text'])
 
 	##########################################################################################
 	# Main loop
@@ -165,7 +165,7 @@ class YutoKun():
 	#  - timestamp: the timestamp
 	#  - metadata: "noteworthiness", "event_type", "event_summary", "reasoning", 'intent'
 	##########################################################################################
-	async def give_context(self, source, content, data_type, timestamp=helpers.get_timestamp(), metadata=None):
+	async def give_context(self, source:str, content, data_type:str, timestamp=helpers.get_timestamp(), metadata=None):
 		data = {
 			"source": source,
 			"content": content,
@@ -190,9 +190,10 @@ class YutoKun():
 	# 	- message_type: message type, either "CHAT" or "EVENT"
 	#   - relevant_events: memories that are relevant to the chat or event
 	##########################################################################################
-	def _create_message(self, message, message_type: str, relevant_memories=[], relevant_facts=[]) -> Tuple[str, list]:
+	def _create_message(self, message:str, message_type:str, relevant_memories=list[str], relevant_facts=list[str]) -> Tuple[str, list]:
 			# Append mood
-		full_message = "[MOOD: " + self._current_mood + "]" + "\n"
+		#full_message = "[MOOD: " + self._current_mood + "]" + "\n"
+		full_message = ""
 
 			# Append memories
 		for memory in relevant_memories:

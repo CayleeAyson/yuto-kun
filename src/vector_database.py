@@ -84,8 +84,6 @@ class VectorDatabase:
 										   top_k=top_k,
 										   filter=filter)
 
-		self._logger.debug(f"Queried and received: {response}")
-
 		return response
 
 	##########################################################################################
@@ -176,6 +174,10 @@ class VectorDatabase:
 	#   - query: statement or question
 	#   - subject: subject of statement or question
 	#   - returns a list of responses and their correspopnding similarity scores
+	# A memory is a dictionary with the following keys:
+	#   - text: The memory text
+	#   - score: The similarity score of the memory
+	#   - timestamp_iso: The timestamp of the memory in ISO format
 	##########################################################################################
 	async def query_memory(self, query:str, top_k=3):
 		if ":" in query:
@@ -194,32 +196,61 @@ class VectorDatabase:
 		embedding = await embedding_task
 		response = await self.query(embedding, 
 							  		self.memories_namespace, 
-									top_k=top_k, 
+									top_k=100, 
 									filter=filters)
 
 		date_phrase = await date_phrase_task
 
+			# Create a list of memories
 		memories = []
-		similarity_score_offset = 0.0
-		for match in response["matches"]:
-			if date_phrase is None:
+		if date_phrase is None: # If we're not talking about a specific time, we use a recency bias
+			for match in response["matches"]:
+				memory = {"text": match["metadata"]["text"], 
+						  "score": match["score"], 
+						  "timestamp_iso": match["metadata"]["timestamp_iso"]}
+
+				memory = self._add_recency_bias(memory)
+				memories.append(memory)
+		else:
+			for match in response["matches"]:
 				memory_text = match["metadata"]["text"]
-				similarity_score_offset = 0.0
-			else: # Append the date phrase so Yuto knows that it's a memory that happened at that time
-				memory_text = date_phrase + ", " + match["metadata"]["text"]
-				similarity_score_offset += 0.7 # Add a little bit to the similarity score if we're talking about a specific time
-			
-			if "remember" in query.lower():
-				similarity_score_offset += 0.5
+				memory_text = date_phrase + ", " + match["metadata"]["text"] # Add the date phrase to the memory text, so Yuto-kun knows what time we're talking about
 
-			memory = {"text": memory_text, 
-					  "score": match["score"] + similarity_score_offset, 
-					  "timestamp_iso": match["metadata"]["timestamp_iso"]}
-		
-			memories.append(memory)
+				memory = {"text": memory_text, 
+						  "score": match["score"] + 0.6, # Add a bias to the score, since we're talking about a specific time 
+						  "timestamp_iso": match["metadata"]["timestamp_iso"]}
 
-		return memories
+				memories.append(memory)
+
+			# Sort memories by score in descending order and return only top_k
+		memories.sort(key=lambda memory: memory["score"], reverse=True)
+		return memories[:top_k]
 	
+	##########################################################################################
+	# Modifies similarity scores based on the recency of the memory
+	##########################################################################################
+	def _add_recency_bias(self, memory):
+		timestamp = datetime.fromisoformat(memory["timestamp_iso"].replace('Z', '')) # Why the fuck did the LLM recommend putting a Z if I just gotta take it out anyway? x.x
+		timestamp = timestamp.replace(tzinfo=timezone.utc)
+		time_diff = helpers.get_timestamp() - timestamp
+
+		if time_diff.days == 0:
+			memory["score"] += 0.3
+		elif time_diff.days == 1:
+			memory["score"] += 0.2
+		elif time_diff.days >= 3:
+			memory["score"] += 0.1
+		elif time_diff.days >= 7:
+			memory["score"] += 0.0
+		elif time_diff.days >= 14:
+			memory["score"] -= 0.1
+		elif time_diff.days >= 30:
+			memory["score"] -= 0.2
+		elif time_diff.days >= 90:
+			memory["score"] -= 0.3
+
+		return memory
+
 	##########################################################################################
 	# Retrieves the last memory. Used to remind Yuto-kunw what happened last and how long ago
 	##########################################################################################
@@ -253,7 +284,10 @@ class VectorDatabase:
 
 		if latest_memory:
 			self._logger.info(f"Retrieved last memory: {latest_memory['metadata']['text']}")
-			return latest_memory['metadata']['text']
+			return latest_memory['metadata']
+		else:
+			self._logger.error("No last memory found")
+			return None
 			
 	##########################################################################################
 	# Makes a filter for the memory database based on the inferred time
@@ -307,7 +341,6 @@ class VectorDatabase:
 
 		today = datetime.now(timezone.utc)
 
-
 ##########################################################################################
 # Test functions
 ##########################################################################################
@@ -343,8 +376,11 @@ async def main():
 	vector_db = VectorDatabase()
 	try:
 		await vector_db.start()
-		memory = await vector_db.retrieve_last_memory()
-		print(memory)
+		memories = await vector_db.query_memory("What did I do on February 20th, 2025?")
+		print(memories)
+		memories = await vector_db.query_memory("How are you doing, Yuto-kun?")
+		for memory in memories:
+			print(memory)
 	finally:
 		await vector_db.stop()
 
