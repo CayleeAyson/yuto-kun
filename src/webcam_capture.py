@@ -76,6 +76,9 @@ class WebcamCapture():
 	# Maybe incorporate that later
 	##########################################################################################
 	async def _capture(self):
+		if YutoKun.get_instance().check_if_sleeping() is True:
+			return
+
 		async with self._frame_buffer_lock:
 			ret, frame = self._cvcam.read()
 
@@ -85,6 +88,9 @@ class WebcamCapture():
 	# Asks Gemini for a description of the current moment, given the current frame buffer
 	##########################################################################################
 	async def _create_webcam_description(self):
+		if YutoKun.get_instance().check_if_sleeping() is True:
+			return
+		
 		content = []
 		loop = asyncio.get_event_loop()
 		start_time = loop.time()

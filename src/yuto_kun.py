@@ -79,6 +79,7 @@ class YutoKun():
 			# Yuto's state
 		self._is_speaking = False
 		self._is_emoting = False
+		self._is_sleeping = False
 		self._is_running_command = False
 		self._current_mood = YutoKun.Mood.NEUTRAL
 
@@ -126,6 +127,12 @@ class YutoKun():
 			tg.create_task(self._vtube_client.authenticate_and_connect())
 			tg.create_task(self._vector_database.start())
 			tg.create_task(self._speech_synthesizer.start())
+		
+		last_memory = await self._vector_database.retrieve_last_memory()
+
+		if last_memory is not None:
+			self._logger.info(f"Last memory: {last_memory}")
+			await self._save_message("Here is the last thing you remember before being turned on:\n" + last_memory)
 
 	##########################################################################################
 	# Main loop
@@ -280,9 +287,21 @@ class YutoKun():
 				#text_response = text_response.replace("[COMMAND: DESCRIBE_SCREEN]", "").strip()
 				helpers.fire_and_forget(self._trigger_response, run_command=self.describe_screen, wait_till_done_speaking=True)
 
-			if "[COMMAND_GET_HOVERED_OBJECT]" in text_response:
+			elif "[COMMAND_GET_HOVERED_OBJECT]" in text_response:
 				#text_response = text_response.replace("[COMMAND: DESCRIBE_SCREEN]", "").strip()
 				helpers.fire_and_forget(self._trigger_response, run_command=self.get_hovered_object, wait_till_done_speaking=True)
+
+			elif "[COMMAND_SLEEP]" in text_response:
+				await self._speech_synthesizer.wait_till_done_speaking()
+				await self.wait_till_done_emoting()
+
+				self._is_sleeping = True
+				self._logger.info("** [Yuto-kun put himself to sleep!] **")
+				await self._vtube_client.set_expression("sleepy")
+
+			elif "[COMMAND_WAKE_UP]" in text_response:
+				self._is_sleeping = False
+				self._logger.info("** [Yuto-kun woke up!] **")
 
 		return text_response
 
@@ -465,6 +484,9 @@ class YutoKun():
 	# Checks if we've been idling and then triggers a response
 	##########################################################################################
 	async def _check_idle_response(self, tick_time):
+		if self._is_sleeping is True:
+			return
+
 		self._time_since_last_response += tick_time
 
 		if self._time_since_last_response > self.IDLE_TIME_LIMIT:
@@ -482,6 +504,9 @@ class YutoKun():
 		else:
 			return
 	
+	def check_if_sleeping(self):
+		return self._is_sleeping
+
 	##########################################################################################
 	# Animate the VTuber based on the emotes from a response
 	##########################################################################################
@@ -489,12 +514,19 @@ class YutoKun():
 		if emote is None:
 			return
 
+		self._is_emoting = True
 		for emote in emote:
 			emote = emote.replace("[EMOTE: ", "").replace("]", "").strip()
 			await self._vtube_client.set_expression(emote)
 			await self._speech_synthesizer.wait_till_done_speaking()
 			await asyncio.sleep(0.5)
 			await self._vtube_client.reset_expression()
+
+		self._is_emoting = False
+
+	async def wait_till_done_emoting(self):
+		while self._is_emoting is True:
+			await asyncio.sleep(0.1)
 
 	##########################################################################################
 	# Gets relevant facts
@@ -537,7 +569,7 @@ class YutoKun():
 	##########################################################################################
 	# Saves message to the histories
 	##########################################################################################
-	async def _save_message(self, message, timestamp:datetime, noteworthiness=None):
+	async def _save_message(self, message, timestamp:datetime=helpers.get_timestamp(), noteworthiness=None):
 		async with self._entire_message_history_lock:	
 			self._message_history.append(message)
 			if noteworthiness is not None:

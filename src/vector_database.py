@@ -14,8 +14,10 @@ from datetime import datetime, timezone, timedelta, date
 
 import uuid
 
+import torch
 from torch import Tensor
 
+VECTOR_DIMENSIONS = 1024
 ##########################################################################################
 # VectorEmbedding
 ##########################################################################################
@@ -75,7 +77,7 @@ class VectorDatabase:
 	##########################################################################################
 	# Queries the index for a vector
 	##########################################################################################
-	async def query(self, embedding:Tensor, namespace=None, filter={}, include_metadata=True, top_k=3):
+	async def query(self, embedding:Tensor=torch.empty(VECTOR_DIMENSIONS), namespace:str=None, filter={}, include_metadata=True, top_k=3):
 		response = await self._index.query(vector=embedding.tolist(), 
 										   namespace=namespace,
 										   include_metadata=include_metadata, 
@@ -222,13 +224,36 @@ class VectorDatabase:
 	# Retrieves the last memory. Used to remind Yuto-kunw what happened last and how long ago
 	##########################################################################################
 	async def retrieve_last_memory(self):
+		self._logger.info("Retrieving last memory...")
+
+			# Start with checking today's memories
 		now = datetime.now(timezone.utc)
-		
 		memory_filter = self._get_memory_filters(now, {"YEAR", "MONTH", "WEEK", "DAY"})
 
-		response = []
-		while len(response) == 0:
-			response = await self.query(None, self.memories_namespace, top_k=100)
+		possible_memories = {"matches": []}
+		while len(possible_memories["matches"]) == 0:
+			possible_memories = await self.query(namespace=self.memories_namespace, filter=memory_filter, top_k=200)
+			
+				# If no memories found, go back a day
+			if len(possible_memories["matches"]) == 0:
+				now -= timedelta(days=1)
+				memory_filter = self._get_memory_filters(now, {"YEAR", "MONTH", "WEEK", "DAY"})
+
+		latest_memory = None
+		latest_timestamp = None
+
+			# Find last memory by timestamp
+		for match in possible_memories["matches"]:
+			timestamp_str = match["metadata"]["timestamp_iso"]
+			timestamp = datetime.fromisoformat(timestamp_str.replace('+00:00Z', ''))
+			
+			if latest_timestamp is None or timestamp > latest_timestamp:
+				latest_timestamp = timestamp
+				latest_memory = match
+
+		if latest_memory:
+			self._logger.info(f"Retrieved last memory: {latest_memory['metadata']['text']}")
+			return latest_memory['metadata']['text']
 			
 	##########################################################################################
 	# Makes a filter for the memory database based on the inferred time
@@ -318,7 +343,8 @@ async def main():
 	vector_db = VectorDatabase()
 	try:
 		await vector_db.start()
-		await vector_db.upsert_all_facts()
+		memory = await vector_db.retrieve_last_memory()
+		print(memory)
 	finally:
 		await vector_db.stop()
 
