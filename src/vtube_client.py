@@ -31,19 +31,31 @@ class VTubeClient:
 		self._web_socket = None
 		self._auth_token = None
 		self._current_expression = None
-
-		self._current_subtitle_gif = None
-		self._frame_timings = None
-		
+	
 		self._logger = helpers.init_logger(__name__, self.__class__.__name__)
 
-	# Define expression states here:
+	# Define expression hotkey ids here:
 	##########################################################################################
-	"""
-		self._expression_states = {
-			"neutral": 
+		self._expression_hotkeys = {
+			"reset_expression": "7dc3e3ef632c4e0fb81b9028f6bf7394",
+			"angry": "7f18ebbdd76f4df09e1eb9ca6d59bb54",
+			"confused": "50f0bc3d9c4944a9bb8be7111e120319",
+			"cry": "0e33e84809c348cc99d0a75c721bba68",
+			"happy": "179b1f56d802436197310f0d53cb49fe",
+			"blush": "290738ac55ec4fd6aa6469b55ecf6ab8",
+			"sleepy": "97a14c098ad347e1bb08953225b92621",
+			"surprised": "b66e92e0f64241ce89778cbf64bca01d",
+			"shy": "58d5d5532938404eb17914ce4de6b756",
+			"disappointed": "79811890e53a4868883672e4333ed230",
+			"excited": "23d47ac6c21a4747a5b5a9b5985394a1",
+			"sad": "0e16ba5eb2c542948b44054dc7ffd23f",
+			"bored": "4a6b21b827b744e8ad1fec380fd6dd19",
+			"embarassed": "efd6d7fbba1243ca825feb0bcdc326e1",
+			"scared": "d83240a8428244f4bfeedc21198182c2",
+			"love": "1464ffd142124892a1214156c4b83edd",
+			"serious": "8a2fc42bf2e141289e3721b8573253a9",
+			"smug": "4182cff4120c40f398a49dfa46fab9b5"
 		}
-	"""
 
 	##########################################################################################
 	# Creates a websocket and connects to VTube Studio
@@ -121,9 +133,64 @@ class VTubeClient:
 			self._logger.info("No websocket to close!")
 
 	##########################################################################################
-	# Get all expression states
+	# Reset all expressions
 	##########################################################################################
-	async def get_all_expression_states(self):
+	async def reset_expression(self):
+		request = {
+			"apiName": "VTubeStudioPublicAPI",
+			"apiVersion": "1.0",
+			"messageType": "HotkeyTriggerRequest",
+			"data": {
+				"hotkeyID": self._expression_hotkeys.get("reset_expression")
+			}
+		}
+		await self._web_socket.send(json.dumps(request))
+		await self._web_socket.recv()
+
+	##########################################################################################
+	# Sets Yuto-kun's expression
+	##########################################################################################
+	async def set_expression(self, expression):
+		await self.reset_expression()
+
+		self._logger.info(f"Setting expression to {expression}")
+		if expression not in self._expression_hotkeys:
+			self._logger.error(f"Expression {expression} not found in hotkeys")
+			return
+
+		request = {
+			"apiName": "VTubeStudioPublicAPI",
+			"apiVersion": "1.0",
+			"messageType": "HotkeyTriggerRequest",
+			"data": {
+				"hotkeyID": self._expression_hotkeys.get(expression)
+			}
+		}
+		await self._web_socket.send(json.dumps(request))
+		await self._web_socket.recv()
+
+	##########################################################################################
+	# Print all hotkeys
+	##########################################################################################
+	async def print_all_hotkeys(self):
+		request = {
+			"apiName": "VTubeStudioPublicAPI",
+			"apiVersion": "1.0",
+			"messageType": "HotkeysInCurrentModelRequest",
+			"data": {}
+		}
+		await self._web_socket.send(json.dumps(request))
+
+		response = await self._web_socket.recv()
+		json_response = json.loads(response)
+
+		for hotkey in json_response.get("data").get("availableHotkeys"):
+			self._logger.info(f"Hotkey: {hotkey}")
+
+	##########################################################################################
+	# Print all expressions
+	##########################################################################################
+	async def print_all_expressions(self):
 		request = {
 			"apiName": "VTubeStudioPublicAPI",
 			"apiVersion": "1.0",
@@ -135,7 +202,10 @@ class VTubeClient:
 		await self._web_socket.send(json.dumps(request))
 		
 		response = await self._web_socket.recv()
-		print(json.loads(response))
+		json_response = json.loads(response)
+
+		for expression in json_response.get("data").get("expressions"):
+			self._logger.info(f"Expression: {expression}")
 	
 ##########################################################################################
 # Main test driver
@@ -144,10 +214,9 @@ async def main():
 	URI = "ws://localhost:8001" # Default VTube Studio WebSocket address
 	vtube_client = VTubeClient(URI)
 	await vtube_client.authenticate_and_connect()
+	await vtube_client.print_all_hotkeys()
+	await vtube_client.print_all_expressions()
 
-	frames = [ {"text": "Hello", "wait_time": 1}, {"text": "Hello world", "wait_time": 1} ]
-		
-	await vtube_client.create_subtitles("hello world")
 	await asyncio.sleep(10)
 	await vtube_client.close_web_socket()
 

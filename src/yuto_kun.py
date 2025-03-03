@@ -72,12 +72,13 @@ class YutoKun():
 		self.IDLE_TIME_LIMIT = 30
 		self.MEMORY_SAVE_TIME = 300 # 5 minutes
 
-		self.EVENT_RECORD_THRESHOLD = 3 # Record to message history
-		self.EVENT_REACT_THRESHOLD = 3  # React to event
+		self.EVENT_RECORD_THRESHOLD = 4 # Record to message history
+		self.EVENT_REACT_THRESHOLD = 4 # React to event
 		self.EVENT_MEMORY_THRESHOLD = 5 # Threshold to save to memory
 
 			# Yuto's state
 		self._is_speaking = False
+		self._is_emoting = False
 		self._is_running_command = False
 		self._current_mood = YutoKun.Mood.NEUTRAL
 
@@ -261,33 +262,15 @@ class YutoKun():
 				# Extract emotes from message
 			emotes = re.findall(r'\[EMOTE:\s*[^\]]+\]', text_response)
 			text_response = re.sub(r'\[EMOTE:\s*[^\]]+\]', '', text_response).strip()
-
-				# Extract the mood from the message, if there is one
-			#mood = re.findall(r'\[MOOD:\s*[^\]]+\]', text_response)
-			#mood_value = ""
-			#if mood:
-			#	mood_value = mood[0].replace("[MOOD:", "").replace("]", "").strip()
-			#text_response = re.sub(r'\[MOOD:\s*[^\]]+\]', '', text_response).strip()
+			self._logger.debug(f"Emotes: {emotes}")
 
 				# Remove "Yuto-kun:" from the generated response text
 			text_response = text_response.replace("Yuto-kun:", "")
 			text_response = text_response.replace(">", "")
 			text_response = re.sub(r'\s{2,}', ' ', text_response)
 			text_response = text_response.strip()
-		
-			# Set mood if we find one
-		#if mood_value != "":
-		#	if mood_value == "Happy":
-		#		self._current_mood = YutoKun.Mood.HAPPY
-		#	elif mood_value == "Neutral":
-		#		self._current_mood = YutoKun.Mood.NEUTRAL
-		#	elif mood_value == "Sad":
-		#		self._current_mood = YutoKun.Mood.SAD
-		#	elif mood_value == "Angry":
-		#		self._current_mood = YutoKun.Mood.ANGRY
-		
-			# Trigger avatar responses
-
+			
+			    # Trigger avatar responses
 			helpers.fire_and_forget(self._speech_synthesizer.synthesize_speech, text_response)
 			helpers.fire_and_forget(self._await_speech_to_text)
 			helpers.fire_and_forget(self._animate_vtuber, emotes)
@@ -502,8 +485,16 @@ class YutoKun():
 	##########################################################################################
 	# Animate the VTuber based on the emotes from a response
 	##########################################################################################
-	async def _animate_vtuber(self, emotes):		
-		pass
+	async def _animate_vtuber(self, emote):
+		if emote is None:
+			return
+
+		for emote in emote:
+			emote = emote.replace("[EMOTE: ", "").replace("]", "").strip()
+			await self._vtube_client.set_expression(emote)
+			await self._speech_synthesizer.wait_till_done_speaking()
+			await asyncio.sleep(0.5)
+			await self._vtube_client.reset_expression()
 
 	##########################################################################################
 	# Gets relevant facts
