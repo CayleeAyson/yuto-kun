@@ -21,9 +21,9 @@ import cv2
 ##########################################################################################
 class WebcamCapture():
 	def __init__(self,
-				 capture_fps=4,       # How many frames we capture per second
-				 event_duration=3,    # Duration (in seconds) to capture frames before shipping to Gemini
-				 event_cooldown=2.5): # Seconds between events
+				 capture_fps=3,       # How many frames we capture per second
+				 event_duration=2,    # Duration (in seconds) to capture frames before shipping to Gemini
+				 event_cooldown=2):   # Seconds between events
 		
 		self._capture_fps = capture_fps             
 		self._event_cooldown = event_cooldown  
@@ -54,11 +54,11 @@ class WebcamCapture():
 	##########################################################################################
 	async def run(self):
 		async with asyncio.TaskGroup() as tg:
-			self._logger.info(f"Capturing frame every {1.0/self._capture_fps} seconds...")
+			self._logger.info(f"Capturing webcam frame every {1.0/self._capture_fps} seconds...")
 			tg.create_task(helpers.run_periodically(self._capture, 1.0/self._capture_fps))
 
 			await asyncio.sleep(self._event_cooldown)
-			self._logger.info(f"Capturing event every {self._event_cooldown} seconds...")
+			self._logger.info(f"Capturing webcam event every {self._event_cooldown} seconds...")
 			tg.create_task(helpers.run_periodically(self._create_webcam_description, self._event_cooldown))
 
 	##########################################################################################

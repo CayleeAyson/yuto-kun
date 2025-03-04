@@ -67,13 +67,13 @@ class YutoKun():
 			# Thresholds
 		self.EVENT_SIMILARITY_THRESHOLD = 0.50
 		self.FACT_SIMILARITY_THRESHOLD = 0.60
-		self.MEMORY_SIMILARITY_THRESHOLD = 0.70
+		self.MEMORY_SIMILARITY_THRESHOLD = 0.75
 
 		self.IDLE_TIME_LIMIT = 30
 		self.MEMORY_SAVE_TIME = 300 # How long untill we summarize past events into a memory (5 minutes)
 
 		self.EVENT_RECORD_THRESHOLD = 3 # Record to message history
-		self.EVENT_REACT_THRESHOLD = 4 # React to event
+		self.EVENT_REACT_THRESHOLD = 4. # React to event
 		self.EVENT_MEMORY_THRESHOLD = 5 # Threshold to save to memory
 
 			# Yuto's state
@@ -190,7 +190,7 @@ class YutoKun():
 	# 	- message_type: message type, either "CHAT" or "EVENT"
 	#   - relevant_events: memories that are relevant to the chat or event
 	##########################################################################################
-	def _create_message(self, message:str, message_type:str, relevant_memories=list[str], relevant_facts=list[str]) -> Tuple[str, list]:
+	def _create_message(self, message:str, message_type:str, relevant_memories:list[str]=[], relevant_facts:list[str]=[]) -> Tuple[str, list]:
 			# Append mood
 		#full_message = "[MOOD: " + self._current_mood + "]" + "\n"
 		full_message = ""
@@ -278,17 +278,12 @@ class YutoKun():
 			text_response = re.sub(r'\s{2,}', ' ', text_response)
 			text_response = text_response.strip()
 			
-			    # Trigger avatar responses
+				# Trigger avatar responses
 			helpers.fire_and_forget(self._speech_synthesizer.synthesize_speech, text_response)
 			helpers.fire_and_forget(self._await_speech_to_text)
 			helpers.fire_and_forget(self._animate_vtuber, emotes)
 
-				# Check for commands in the response text
-			if "[COMMAND_DESCRIBE_SCREEN]" in text_response:
-				#text_response = text_response.replace("[COMMAND: DESCRIBE_SCREEN]", "").strip()
-				helpers.fire_and_forget(self._trigger_response, run_command=self.describe_screen, wait_till_done_speaking=True)
-
-			elif "[COMMAND_GET_HOVERED_OBJECT]" in text_response:
+			if "[COMMAND_GET_HOVERED_OBJECT]" in text_response:
 				#text_response = text_response.replace("[COMMAND: DESCRIBE_SCREEN]", "").strip()
 				helpers.fire_and_forget(self._trigger_response, run_command=self.get_hovered_object, wait_till_done_speaking=True)
 
@@ -403,7 +398,7 @@ class YutoKun():
 			)
 		)
 			# Embed new event description and check similarity
-		new_embedding = await self._text_analysis.embed(data["metadata"]["event_summary"])
+		new_embedding = await self._text_analysis.embed(data["content"])
 
 		self._logger.debug(f"Checking event for similarity: {data['content']}\nSummary: {data['metadata']['event_summary']}")
 		is_similar = self._is_event_too_similar(new_embedding)
@@ -415,12 +410,12 @@ class YutoKun():
 		self._logger.debug(f"Time took to classify: {timer.get_time_elapsed()}")
 
 		if rating >= self.EVENT_RECORD_THRESHOLD: # Append to message history without subtracting RATING
-			await self._save_message("[EVENT] " + data["metadata"]["event_summary"], data["timestamp"], rating)
+			await self._save_message("[EVENT] " + data["content"], data["timestamp"], rating)
 
 			# Create new event
 		if is_similar is True:
-			self._logger.debug(f"Similar event occured! Subtracting worthiness rating")
-			rating -= 1
+			#self._logger.debug(f"Similar event occured! Subtracting worthiness rating")
+			#rating -= 1
 				# Put a blank event so that the similar events can roll out of the deque
 			new_event = {"timestamp": data["timestamp"], 
 				"description": None,
@@ -443,14 +438,14 @@ class YutoKun():
 			facts_to_send = []
 			memories = []
 			async with asyncio.TaskGroup() as tg:
-				facts_task = tg.create_task(self._get_relevant_facts(data["metadata"]["event_summary"]))
-				memories_task = tg.create_task(self._get_relevant_memories(data["metadata"]["event_summary"]))
+				facts_task = tg.create_task(self._get_relevant_facts(data["content"]))
+				memories_task = tg.create_task(self._get_relevant_memories(data["content"]))
 
 			facts_to_send = await facts_task
 			memories = await memories_task
 
 			response = None
-			message = self._create_message(data["metadata"]["event_summary"], "EVENT", memories, facts_to_send)
+			message = self._create_message(data["content"], "EVENT", memories, facts_to_send)
 
 			if self._twilli_is_speaking is True:
 				self._logger.info("Twilli is speaking! Not processing screen capture")

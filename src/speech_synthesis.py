@@ -21,7 +21,7 @@ class SpeechSynthesizer:
 	def __init__(self, 
 				 voice="en-US-SerenaMultilingualNeural",
 				 pitch="+15%",
-				 rate="1",
+				 rate=1,
 				 style="Shy",
 				 device_name="CABLE Input (VB-Audio Virtual Cable)",
 				 audio_format=speechsdk.SpeechSynthesisOutputFormat.Raw44100Hz16BitMonoPcm):
@@ -115,7 +115,7 @@ class SpeechSynthesizer:
 	#  - Uses SSML to control the speech synthesis
 	#    See: https://learn.microsoft.com/en-us/azure/ai-services/speech-service/speech-synthesis-markup-structure
 	##########################################################################################
-	async def synthesize_speech(self, text):
+	async def synthesize_speech(self, text, rate_modifier=1.0):
 		text = text.replace("\n", " ")
 		self._current_spoken_text = ""
 		self._is_playing = True
@@ -125,7 +125,7 @@ class SpeechSynthesizer:
 			<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="http://www.w3.org/2001/mstts" xml:lang="en-US">
 				<voice name="{self.speech_config.speech_synthesis_voice_name}">
 					<mstts:express-as style="{self.style}">
-						<prosody pitch="{self.pitch}" rate="{self.rate}">
+						<prosody pitch="{self.pitch}" rate="{self.rate * rate_modifier}">
 							{text}
 						</prosody>
 					</mstts:express-as>
@@ -167,7 +167,7 @@ class SpeechSynthesizer:
 		await asyncio.sleep(2.0)
 		while self._is_playing:
 			await asyncio.sleep(0.1)
-
+			
 	##########################################################################################
 	# Subtitle modification
 	##########################################################################################
@@ -241,6 +241,7 @@ class SpeechSynthesizer:
 	def stop_audio(self):
 		if self._is_playing:
 			sd.stop()
+			self._is_playing = False
 
 ##########################################################################################
 # Main test driver

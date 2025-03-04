@@ -33,7 +33,7 @@ class VoiceActivatedRecorder:
 		self._audio_format = audio_format				# Audio format
 		self._stream_restart_time = stream_restart_time # Restart stream after this many seconds
 
-		self._gemini = None
+		self._google = None
 		
 		self._is_talking = False
 
@@ -69,7 +69,7 @@ class VoiceActivatedRecorder:
 
 			# Connect to Google Cloud Speech-to-Text
 		self._logger.info("Connecting to Google Cloud Speech-to-Text")
-		self._gemini = speech.SpeechAsyncClient()
+		self._google = speech.SpeechAsyncClient()
 
 			# Phrase set containing "Yuto-kun", to help Google recognize him
 		adaptation_phrase_set = speech.SpeechAdaptation.AdaptationPhraseSet(phrase_set="projects/98342460527/locations/global/phraseSets/yuto-kun")
@@ -78,12 +78,17 @@ class VoiceActivatedRecorder:
 		normalization_entries = [speech.TranscriptNormalization.Entry(search="You tokun", replace="Yuto-kun", case_sensitive=False),
 								 speech.TranscriptNormalization.Entry(search="You token", replace="Yuto-kun", case_sensitive=False),
 								 speech.TranscriptNormalization.Entry(search="You duncan", replace="Yuto-kun", case_sensitive=False),
+								 speech.TranscriptNormalization.Entry(search="You dokun", replace="Yuto-kun", case_sensitive=False),
+								 speech.TranscriptNormalization.Entry(search="you doc Kun", replace="Yuto-kun", case_sensitive=False),
+								 speech.TranscriptNormalization.Entry(search="Udo kun", replace="Yuto", case_sensitive=False),
 								 speech.TranscriptNormalization.Entry(search="You takun", replace="Yuto-kun", case_sensitive=False),
 								 speech.TranscriptNormalization.Entry(search="You tell kun", replace="Yuto-kun", case_sensitive=False),
 								 speech.TranscriptNormalization.Entry(search="You tell", replace="Yuto", case_sensitive=False),
 						   		 speech.TranscriptNormalization.Entry(search="Ito", replace="Yuto", case_sensitive=False),
 						   		 speech.TranscriptNormalization.Entry(search="You tom", replace="Yuto", case_sensitive=False),
-						   		 speech.TranscriptNormalization.Entry(search="You toe", replace="Yuto", case_sensitive=False)]
+						   		 speech.TranscriptNormalization.Entry(search="You toe", replace="Yuto", case_sensitive=False),
+								 speech.TranscriptNormalization.Entry(search="Utah", replace="Yuto", case_sensitive=False),
+								 ]
 
 			# Set up Google Cloud Speech-to-Text API
 		self._recognition_config = speech.RecognitionConfig(
@@ -92,7 +97,7 @@ class VoiceActivatedRecorder:
 				sample_rate_hertz=self._samplerate,
 				audio_channel_count=1
 			),
-			model="long",
+			model="latest_short",
 			language_codes=["en-US"],
 			features=speech.RecognitionFeatures(
 				enable_word_time_offsets=False,
@@ -103,7 +108,8 @@ class VoiceActivatedRecorder:
 				profanity_filter=False
 			),
 			adaptation=speech.SpeechAdaptation(phrase_sets=[adaptation_phrase_set]),
-			transcript_normalization=speech.TranscriptNormalization(entries=normalization_entries)
+			transcript_normalization=speech.TranscriptNormalization(entries=normalization_entries),
+			
 		)
 
 		streaming_features = speech.StreamingRecognitionFeatures(interim_results=True)
@@ -137,7 +143,7 @@ class VoiceActivatedRecorder:
 
 			self._logger.info(f"Starting Audio Stream {stream_id} to Google Speech-to-Text")
 			
-			response_stream = await self._gemini.streaming_recognize(requests=request_stream)
+			response_stream = await self._google.streaming_recognize(requests=request_stream)
 
 				# Set a timer on the stream, because google audio streaming cuts you off
 				# after 5 seconds

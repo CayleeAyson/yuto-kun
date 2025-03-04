@@ -5,11 +5,8 @@
 import asyncio
 import websockets
 import json
-from enum import Enum
 import helpers
-from PIL import Image, ImageDraw, ImageFont
-import io
-import base64
+
 ##########################################################################################
 # VTube Studio API:
 #   https://github.com/DenchiSoft/VTubeStudio?tab=readme-ov-file#event-api
