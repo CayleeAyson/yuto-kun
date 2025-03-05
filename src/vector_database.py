@@ -4,7 +4,6 @@ import asyncio
 from text_analysis import TextAnalysis
 
 from pinecone import PineconeAsyncio
-from text_analysis import TextAnalysis
 
 import helpers
 import yuto_facts
@@ -120,6 +119,8 @@ class VectorDatabase:
 		if memory_id is not None:
 			memory_id_to_use = memory_id
 
+		memory_text = memory_text.replace('\n', ' ').strip()
+
 		guid = uuid.uuid4()
 		memory_id_to_use = guid.int
 
@@ -140,6 +141,8 @@ class VectorDatabase:
 									  }
 									}
 
+		self._logger.info(f"Created memory: {memory_text}")
+
 		return memory_vector
 	
 	##########################################################################################
@@ -149,13 +152,16 @@ class VectorDatabase:
 	#   - returns a list of responses and their correspopnding similarity scores
 	##########################################################################################
 	async def query_fact(self, query:str, top_k=5):
+		timer = helpers.get_timer()
+		
 		if ":" in query: # Remove any speaker prefixes, otherwise it'll ruin similarity scores
 			query = query.split(":", 1)[1].strip()
 
+		self._logger.debug(f"Query facts with: {query}")
+
+			# TODO: WE EMBED MULTIPLE TIMES FOR THE SAME QUERY! FIX THIS!
 		embedding = await self._text_analysis.embed(query, "query")
 		response = await self.query(embedding, self.facts_namespace, top_k=top_k)
-		
-		self._logger.debug(f"Query fact: {query}")
 
 		facts = []
 		for match in response["matches"]:
@@ -167,6 +173,12 @@ class VectorDatabase:
 				fact["text"] += " " + match["metadata"]["addendum"]
 			facts.append(fact)
 
+		self._logger.debug(f"Retrieved Facts:")
+		for fact in facts:
+			self._logger.debug(f"Fact: {fact['text']}\nScore: {fact['score']})")
+			fact["text"] = fact["text"].replace('\n', ' ').strip()
+
+		self._logger.debug(f"Query facts took: {timer.get_time_elapsed()}")
 		return facts
 
 	##########################################################################################
@@ -180,8 +192,12 @@ class VectorDatabase:
 	#   - timestamp_iso: The timestamp of the memory in ISO format
 	##########################################################################################
 	async def query_memory(self, query:str, top_k=3):
+		timer = helpers.get_timer()
+
 		if ":" in query:
 			query = query.split(":", 1)[1].strip()
+
+		self._logger.debug(f"Query memories with: {query}")
 
 		async with asyncio.TaskGroup() as tg:
 			infer_task = tg.create_task(self._text_analysis.infer_datetime(query))
@@ -191,12 +207,12 @@ class VectorDatabase:
 		target_datetime, activated_parts = await infer_task
 
 		filters = self._get_memory_filters(target_datetime, activated_parts)
-		self._logger.debug(f"Query memory: {query}, filters: {filters}")
+		self._logger.debug(f"Filters: {filters}")
 		
 		embedding = await embedding_task
 		response = await self.query(embedding, 
 							  		self.memories_namespace, 
-									top_k=100, 
+									top_k=3, 
 									filter=filters)
 
 		date_phrase = await date_phrase_task
@@ -224,7 +240,15 @@ class VectorDatabase:
 
 			# Sort memories by score in descending order and return only top_k
 		memories.sort(key=lambda memory: memory["score"], reverse=True)
-		return memories[:top_k]
+		memories_to_return =  memories[:top_k]
+		
+		self._logger.debug(f"Retrieved Memories:")
+		for memory in memories_to_return:
+			self._logger.debug(f"Memory: {memory['text']}\nScore: {memory['score']})")
+			memory["text"] = memory["text"].replace('\n', ' ').strip()
+
+		self._logger.debug(f"Query memories took: {timer.get_time_elapsed()}")
+		return memories_to_return
 	
 	##########################################################################################
 	# Modifies similarity scores based on the recency of the memory
@@ -238,16 +262,16 @@ class VectorDatabase:
 			memory["score"] += 0.3
 		elif time_diff.days == 1:
 			memory["score"] += 0.2
-		elif time_diff.days >= 3:
-			memory["score"] += 0.1
-		elif time_diff.days >= 7:
-			memory["score"] += 0.0
-		elif time_diff.days >= 14:
-			memory["score"] -= 0.1
-		elif time_diff.days >= 30:
-			memory["score"] -= 0.2
 		elif time_diff.days >= 90:
 			memory["score"] -= 0.3
+		elif time_diff.days >= 30:
+			memory["score"] -= 0.2
+		elif time_diff.days >= 14:
+			memory["score"] -= 0.1
+		elif time_diff.days >= 7:
+			memory["score"] += 0.0
+		else:  # For days 2-6
+			memory["score"] += 0.1
 
 		return memory
 
@@ -284,6 +308,7 @@ class VectorDatabase:
 
 		if latest_memory:
 			self._logger.info(f"Retrieved last memory: {latest_memory['metadata']['text']}")
+			latest_memory["metadata"]["text"] = latest_memory["metadata"]["text"].replace('\n', ' ').strip()
 			return latest_memory['metadata']
 		else:
 			self._logger.error("No last memory found")

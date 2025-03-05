@@ -11,6 +11,8 @@ import time
 import sys
 
 from google.cloud.speech_v2.types import cloud_speech as cloud_speech_types
+from line_profiler import profile
+import logging
 
 ##########################################################################################
 # Voice Recorder
@@ -97,7 +99,7 @@ class VoiceActivatedRecorder:
 				sample_rate_hertz=self._samplerate,
 				audio_channel_count=1
 			),
-			model="latest_short",
+			model="long", # WE USED LATEST_SHORT AND IT STALLS. STICK TO LONG
 			language_codes=["en-US"],
 			features=speech.RecognitionFeatures(
 				enable_word_time_offsets=False,
@@ -114,7 +116,7 @@ class VoiceActivatedRecorder:
 
 		streaming_features = speech.StreamingRecognitionFeatures(interim_results=True)
 		self._streaming_config = cloud_speech_types.StreamingRecognitionConfig(config=self._recognition_config, 
-																		 	   streaming_features=streaming_features,
+																		 	   streaming_features=streaming_features
 																			   )
 
 	##########################################################################################
@@ -172,8 +174,8 @@ class VoiceActivatedRecorder:
 							helpers.fire_and_forget(self._handle_recognition_result, transcript)
 							if loop.time() - start_time > self._stream_restart_time: # Restart stream if time elapsed
 								break
-						#else:
-							#self._logger.debug(f"Interim Transcript: {transcript}")
+						else:
+							self._logger.debug(f"Interim Transcript: {transcript}")
 
 					# Break out of main loop on interrupt
 				except KeyboardInterrupt:
@@ -207,12 +209,18 @@ class VoiceActivatedRecorder:
 
 			# Callback to be called by inputstream whenever there's data
 		def callback(indata, frames, time, status):
+			inner_callback_timer = helpers.get_timer() # Timer inside callback
+			logging.getLogger(__name__).debug(f"Callback - START") # Log start of callback
+
 			if status:
 				print(status)
 			try:
 				loop.call_soon_threadsafe(queue.put_nowait, indata.copy())
 			except Exception as e:
 				self._logger.error(f"Error in callback: {e}") # Log errors in callback
+
+			elapsed_time = inner_callback_timer.get_time_elapsed()
+			logging.getLogger(__name__).debug(f"Callback - END - Time in callback: {elapsed_time:.6f} seconds")
 
 			# Create input stream and continuously yield data
 		try:
@@ -237,13 +245,13 @@ class VoiceActivatedRecorder:
 		except Exception as e:
 			print(f"Error starting audio stream: {e}") # Log errors starting stream
 
-    ##########################################################################################
-    #  - source: module name
-    #  - content: data
-    #  - data_type: "message", "event"
-    #  - timestamp: the timestamp
-    #  - metadata: "noteworthiness", "event_type", "event_summary", "reasoning", 'intent'
-    ##########################################################################################
+	##########################################################################################
+	#  - source: module name
+	#  - content: data
+	#  - data_type: "message", "event"
+	#  - timestamp: the timestamp
+	#  - metadata: "noteworthiness", "event_type", "event_summary", "reasoning", 'intent'
+	##########################################################################################
 	# Tells Yuto we started speaking
 	##########################################################################################
 	async def _notify_started_speaking(self):

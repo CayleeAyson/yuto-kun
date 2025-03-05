@@ -37,6 +37,7 @@ sys.stderr.write = patched_stderr_write
 # Configure application logging
 ##########################################################################################
 def configure_logging():
+	logging.getLogger().handlers = [] # <---- Remove all handlers from root logger
 	logging.getLogger().setLevel(logging.WARNING)
 
 	logger = logging.getLogger("main")
@@ -49,7 +50,7 @@ def configure_logging():
 	today = date.today().strftime("%m-%d-%Y")
 	os.makedirs(f"./logs/{today}", exist_ok=True)
 	file_handler = logging.FileHandler(f"./logs/{today}/{today}-yuto.log")
-	file_handler.setLevel(logging.DEBUG)
+	file_handler.setLevel(logging.INFO)
 	file_handler.setFormatter(log_format)
 	logger.addHandler(file_handler)
 
@@ -77,7 +78,7 @@ async def main():
 	logger = configure_logging()
 
 		# Main modules
-	yuto_kun = YutoKun(will_create_memories=True)
+	yuto_kun = YutoKun(will_create_memories=False)
 	screen_capture = ScreenCapture()
 	voice_recorder = VoiceActivatedRecorder()
 	text_analysis = TextAnalysis()

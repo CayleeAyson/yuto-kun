@@ -3,6 +3,7 @@ import datetime
 from datetime import date
 import numpy as np
 import logging
+import time
 
 _active_background_tasks = set()
 
@@ -63,7 +64,9 @@ def get_timestamp():
 #  - Meant to be used like this:
 #      self._logger = helpers.init_logger(__name__)
 ##########################################################################################
-def init_logger(module_name, subname, debug_level="DEBUG", log_to_file=False):
+def init_logger(module_name, subname, debug_level="DEBUG", log_to_file=True):
+	print(f"init_logger - START - Module: {module_name}, Subname: {subname}")
+	
 	if module_name == "__main__":
 		logger = logging.getLogger("main")
 		logger.setLevel(debug_level)
@@ -72,7 +75,7 @@ def init_logger(module_name, subname, debug_level="DEBUG", log_to_file=False):
 		console_handler = logging.StreamHandler()
 		console_handler.setLevel(debug_level)
 
-		formatter = logging.Formatter('[%(levelname)s]: %(message)s')
+		formatter = logging.Formatter('%(asctime)s [%(levelname)-5.5s] - %(message)s')
 		console_handler.setFormatter(formatter)
 
 		logger.addHandler(console_handler)
@@ -82,12 +85,14 @@ def init_logger(module_name, subname, debug_level="DEBUG", log_to_file=False):
 
 	if log_to_file is True:
 		today = date.today().strftime("%m-%d-%Y")
-		file_handler = logging.FileHandler(f"./logs/{today}/{subname}.log")
-		file_handler.setLevel(debug_level)
+		file_handler = logging.FileHandler(f"./logs/{today}/{today}-{subname}.log")
+		file_handler.setLevel("DEBUG")
 
-		log_format = logging.Formatter('[%(levelname)s]: %(message)s')
+		log_format = logging.Formatter('%(asctime)s [%(levelname)-5.5s] - %(message)s')
 		file_handler.setFormatter(log_format)
 		logger.addHandler(file_handler)
+		
+		logger.debug(f"\n\n***************************")
 		
 	return logger
 
@@ -139,23 +144,30 @@ async def time_method(self, func, *args, **kwargs):
 	return result
 
 class ExecutionTimer:
+	_timer_counter = 0
+
 	def __init__(self):
 		self.start_time = None
-	
+		self._timer_id = ExecutionTimer._timer_counter
+		ExecutionTimer._timer_counter += 1
+
 	def __enter__(self):
-		self.start_time = asyncio.get_event_loop().time()
+		self.start_time = time.perf_counter() # Use time.perf_counter() - monotonic, high-resolution
 		return self
-	
+
 	def __exit__(self, exc_type, exc_value, traceback):
-		duration = asyncio.get_event_loop().time() - self.start_time
+		duration = time.perf_counter() - self.start_time
 		logging.getLogger("main").info(f"Execution took {duration} seconds")
 
 	def start(self):
-		self.start_time = asyncio.get_event_loop().time()
+		self.start_time = time.perf_counter() # Use time.perf_counter()
 		return self
-	
+
 	def get_time_elapsed(self):
-		return asyncio.get_event_loop().time() - self.start_time
+		return time.perf_counter() - self.start_time # Use time.perf_counter()
+	
+	def get_id(self):
+		return self._timer_id
 
 def get_timer():
 	return ExecutionTimer().start()

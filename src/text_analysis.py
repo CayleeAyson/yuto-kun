@@ -34,6 +34,7 @@ NAMES_OF_STATIC_DATETIME_TYPES = ["YEAR", "MONTH", "DAY_OF_MONTH", "DAY_OF_WEEK"
 ##########################################################################################
 class TextAnalysis:
 	_instance = None
+	_logger = helpers.init_logger(__name__, "TextAnalysis")
 
 	def __new__(cls, *args, **kwargs):
 		if cls._instance is None:
@@ -41,6 +42,9 @@ class TextAnalysis:
 		return cls._instance
 
 	def __init__(self, embedding_model_name='Snowflake/snowflake-arctic-embed-l-v2.0'):
+		if getattr(self, '_initialized', False): # <--- Prevents re-init
+			return
+
 		self._started = False
 
 		self._nlp = None
@@ -49,8 +53,6 @@ class TextAnalysis:
 
 		self._embedding_model = None
 		self._embedding_model_name = embedding_model_name
-
-		self._logger = helpers.init_logger(__name__, self.__class__.__name__)
 
 			# Disable debug and info logging from libraries
 		logging.getLogger("spacy").setLevel(logging.WARNING)
@@ -170,6 +172,14 @@ class TextAnalysis:
 		self._logger.debug(f"Embedded text: {text}. Took {timer.get_time_elapsed()} seconds.")
 		return response
 	
+	def _run_nlp_in_thread(self, nlp, text, timer_id):
+		inner_nlp_timer = helpers.get_timer() # Timer inside the thread function
+		self._logger.debug(f"[{timer_id}] _run_nlp_in_thread - Starting nlp_pipeline(text)") # Log start inside thread
+		doc = nlp(text) # <---- Run nlp_pipeline *inside* the thread
+		elapsed_time = inner_nlp_timer.get_time_elapsed()
+		self._logger.debug(f"[{timer_id}] _run_nlp_in_thread - Finished nlp_pipeline(text) - Time inside nlp_pipeline: {elapsed_time:.4f} seconds") # Log end and duration inside thread
+		return doc
+	
 	##########################################################################################
 	# Replaces pronouns with their respective nouns
 	# Sentence is a chat message, usually prefixed with a speaker
@@ -179,6 +189,9 @@ class TextAnalysis:
 		if self._started is False:
 			self._logger.error("TextAnalysis not started!")
 			return
+
+		function_timer = helpers.get_timer()
+		self._logger.debug(f"{function_timer.get_id()}] Resolving corefs for sentence: {sentence}")
 
 			# If the pronoun is first person, replace with the speaker
 			# This helps future coreference resolutions too
@@ -190,13 +203,30 @@ class TextAnalysis:
 
 		full_text = "\n".join(context + [sentence])
 
+		self._logger.debug(f"[{function_timer.get_id()}] resolve_corefs - Full text: {full_text}")
+
 			# Get clusters
-		doc = await asyncio.to_thread(self._nlp, full_text)
-		prediction = self._fcoref.predict([token.text for token in doc], is_split_into_words=True)
+		nlp_timer = helpers.get_timer()
+		try:
+			doc = await asyncio.to_thread(self._run_nlp_in_thread, self._nlp, full_text, function_timer.get_id())
+			self._logger.debug(f"[{function_timer.get_id()}] resolve_corefs - After asyncio.to_thread(self._nlp) - Time in self._nlp: {nlp_timer.get_time_elapsed()} seconds.")
+		except Exception as e:
+			self._logger.error(f"[{function_timer.get_id()}] resolve_corefs - ERROR in asyncio.to_thread(self._nlp): {e}")
+			return		
+		
+			# Predict corefs
+		fcoref_timer = helpers.get_timer()
+		self._logger.debug(f"[{function_timer.get_id()}] resolve_corefs - Before self._fcoref.predict")
+		try:
+			prediction = self._fcoref.predict([token.text for token in doc], is_split_into_words=True)
+			self._logger.debug(f"[{function_timer.get_id()}] resolve_corefs - After self._fcoref.predict - Time in self._fcoref.predict: {fcoref_timer.get_time_elapsed()} seconds.")
+		except Exception as e:
+			self._logger.error(f"[{function_timer.get_id()}] resolve_corefs - ERROR in self._fcoref.predict: {e}")
+			return 
 
 		clusters = prediction.get_clusters(as_strings=False)
 		clusters_indices = []
-			
+		
 		if detailed_debug is True:
 			self._logger.debug(f"Tokens: {[token.text for token in doc]}")
 			self._logger.debug(f"Clusters: {clusters}")
@@ -282,13 +312,27 @@ class TextAnalysis:
 		if speaker is not None:
 			conjugated_sentence = f"{speaker}: {conjugated_sentence}"
 
+		self._logger.debug(f"[ID: {function_timer.get_id()}] Resolved sentence: {conjugated_sentence}")
+		self._logger.debug(f"[ID: {function_timer.get_id()}] Time taken to resolvfe corefs: {function_timer.get_time_elapsed()} seconds.")
 		return conjugated_sentence
 
 	##########################################################################################
 	# Conjugates verbs
 	##########################################################################################
 	async def conjugate_verbs(self, sentence, detailed_debug=False):
-		doc = await asyncio.to_thread(self._nlp, sentence)
+		self._logger.debug(f"Conjugating sentence: {sentence}")
+
+		function_timer = helpers.get_timer()
+		self._logger.debug(f"[ID: {function_timer.get_id()}] Conjugating verbs for sentence: {sentence}")
+
+		nlp_timer = helpers.get_timer()
+		try:
+			doc = await asyncio.to_thread(self._run_nlp_in_thread, self._nlp, sentence, function_timer.get_id())
+			self._logger.debug(f"[{function_timer.get_id()}] conjugate verbs - After asyncio.to_thread(self._nlp) - Time in self._nlp: {nlp_timer.get_time_elapsed()} seconds.")
+		except Exception as e:
+			self._logger.error(f"[{function_timer.get_id()}] conjugate verbs - ERROR in asyncio.to_thread(self._nlp): {e}")
+			return
+		
 		text_tokens = [token.text for token in doc]
 
 		if detailed_debug is True:
@@ -332,6 +376,8 @@ class TextAnalysis:
 
 			# Capitlizes sentence
 		reformed_sentence = reformed_sentence[0].upper() + reformed_sentence[1:]
+		self._logger.debug(f"Conjugated sentence: {reformed_sentence}")
+		self._logger.debug(f"Time taken to conjugate verbs: {function_timer.get_time_elapsed()} seconds.")
 		return reformed_sentence
 
 	# DFS to find auxiliary verbs
@@ -663,7 +709,7 @@ async def test_infer_datetime(text_analysis: TextAnalysis):
 async def main():
 	text_analysis = TextAnalysis()
 	await text_analysis.start()
-	await test_infer_datetime(text_analysis)
+	await test_resolve_coref(text_analysis)
 	await text_analysis.stop()
 
 if __name__ == "__main__":
