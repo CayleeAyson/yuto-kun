@@ -145,6 +145,12 @@ class VectorDatabase:
 
 		return memory_vector
 	
+	async def create_or_update_profile(self):
+		pass
+
+	async def create_day_memory(self):
+		pass
+
 	##########################################################################################
 	# Takes in a query, reformats it in a way to produce good results
 	#   - query: statement or question
@@ -190,6 +196,7 @@ class VectorDatabase:
 	#   - text: The memory text
 	#   - score: The similarity score of the memory
 	#   - timestamp_iso: The timestamp of the memory in ISO format
+	# TODO: Things like "six minutes" are being recognized as time phrases. Fix this.
 	##########################################################################################
 	async def query_memory(self, query:str, top_k=3):
 		timer = helpers.get_timer()
@@ -212,7 +219,7 @@ class VectorDatabase:
 		embedding = await embedding_task
 		response = await self.query(embedding, 
 							  		self.memories_namespace, 
-									top_k=3, 
+									top_k=50, 
 									filter=filters)
 
 		date_phrase = await date_phrase_task

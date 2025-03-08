@@ -55,7 +55,7 @@ class YutoKun():
 
 			# Yuto's context
 		self._entire_history = []  # History of everything
-		self._message_history = deque(maxlen=20) # Context window of recent events and chats
+		self._message_history = deque(maxlen=100) # Context window of recent events and chats
 		self._message_history_lock = asyncio.Lock()
 		self._entire_message_history = [] # History of all the messages sent to Yuto (events and chats)
 		self._entire_message_history_lock = asyncio.Lock()
@@ -66,9 +66,9 @@ class YutoKun():
 		self._current_webcam_description = None
 
 			# Thresholds
-		self.EVENT_SIMILARITY_THRESHOLD = 0.60
+		self.EVENT_SIMILARITY_THRESHOLD = 0.50
 		self.FACT_SIMILARITY_THRESHOLD = 0.60
-		self.MEMORY_SIMILARITY_THRESHOLD = 0.75
+		self.MEMORY_SIMILARITY_THRESHOLD = 0.60
 
 		self.IDLE_TIME_LIMIT = 30
 		self.MEMORY_SAVE_TIME = 300 # How long untill we summarize past events into a memory (5 minutes)
@@ -104,7 +104,6 @@ class YutoKun():
 		self._message_turn_history_file = None # For possible training later. We record the entire prompt each turn and response
 
 		self._initialized = True
-		self._logger = helpers.init_logger(__name__, self.__class__.__name__)
 
 	##########################################################################################
 	# Starts up all the modules
@@ -197,7 +196,7 @@ class YutoKun():
 	# 	- message_type: message type, either "CHAT" or "EVENT"
 	#   - relevant_events: memories that are relevant to the chat or event
 	##########################################################################################
-	def _create_relevant_stuff(self, relevant_memories:list[str]=[], relevant_facts:list[str]=[]) -> str:
+	def _create_relevant_stuff(self, relevant_facts:list[str]=[], relevant_memories:list[str]=[]) -> str:
 		full_message = ""
 
 			# Append memories
@@ -242,8 +241,7 @@ class YutoKun():
 				return None
 
 		self._is_speaking = True
-		self._logger.info(f"\nSending Message:\n{message}")
-
+		self._logger.info(f"Sending Message:\n{message}")
 
 		timer = helpers.get_timer()
 			# Lock the message history down because we want to respond to the last message
@@ -322,15 +320,15 @@ class YutoKun():
 		else:
 			self._logger.info("Twilli stopped speaking!")
 			self._twilli_is_speaking = False
-			
-		memories = []
-		facts_to_send = []
+
 		new_chat = "Twilli: " + data["content"]
+
+		facts_to_send = []
+		memories_to_send = []
 
 		timer = helpers.get_timer()
 		async with asyncio.TaskGroup() as tg:
-			fact_task = tg.create_task(self._get_relevant_facts(new_chat))
-			memories_task = tg.create_task(self._get_relevant_memories(new_chat))
+			facts_and_memories_task = self._get_relevant_facts_and_memories(new_chat)
 			target_task = tg.create_task(self._gemini.aio.models.generate_content(
 				model='gemini-2.0-flash',
 				contents=list(self._message_history) + [new_chat],
@@ -340,8 +338,7 @@ class YutoKun():
 		response = await target_task
 		self._logger.info(f"Time taken to categorize message direction: {timer.get_time_elapsed()} - Message categorized as being directed at: {response.text}")
 
-		facts_to_send = await fact_task
-		memories = await memories_task
+		facts_to_send, memories_to_send = await facts_and_memories_task
 		
 
 			# [TODO]:
@@ -381,7 +378,7 @@ class YutoKun():
 
 		if will_respond is True:
 			message = "[CHAT] " + new_chat
-			relevant_stuff = self._create_relevant_stuff(memories, facts_to_send)
+			relevant_stuff = self._create_relevant_stuff(facts_to_send, memories_to_send)
 			response = await self._trigger_response(message, relevant_stuff)
 
 				# Append our chat, then Yuto's chat
@@ -390,7 +387,7 @@ class YutoKun():
 			if response is not None:
 				response = response.strip()
 				await self._save_message("Yuto-kun: " + response, data["timestamp"])
-				await asyncio.to_thread(self._save_turn, relevant_stuff)
+				await self._save_turn(relevant_stuff)
 
 		else: # Just append our chat
 			await self._save_message(new_chat, data["timestamp"])
@@ -421,9 +418,10 @@ class YutoKun():
 		self._logger.debug(f"Event rated as: {rating}")
 		self._logger.debug(f"Time took to classify evebnt: {timer.get_time_elapsed()}")
 
-		if rating >= self.EVENT_RECORD_THRESHOLD: # Append to message history without subtracting RATING
+			# TODO: Experiment between saving before or after similairty check
+		if rating >= self.EVENT_RECORD_THRESHOLD:
 			await self._save_message("[EVENT] " + data["content"], data["timestamp"], rating)
-
+			
 			# Create new event
 		if is_similar is True:
 			#self._logger.debug(f"Similar event occured! Subtracting worthiness rating")
@@ -446,19 +444,17 @@ class YutoKun():
 			
 			self._event_history.append(new_event)
 
+
+
 		if rating >= self.EVENT_REACT_THRESHOLD:
 			facts_to_send = []
-			memories = []
-			async with asyncio.TaskGroup() as tg:
-				facts_task = tg.create_task(self._get_relevant_facts(data["content"]))
-				memories_task = tg.create_task(self._get_relevant_memories(data["content"]))
+			memories_to_send = []
 
-			facts_to_send = await facts_task
-			memories = await memories_task
+			facts_to_send, memories_to_send = await self._get_relevant_facts_and_memories(data["content"])
 
 			response = None
 			message = "[EVENT] " + data["content"]
-			relevant_stuff = self._create_relevant_stuff(memories, facts_to_send)
+			relevant_stuff = self._create_relevant_stuff(facts_to_send, memories_to_send)
 
 			if self._twilli_is_speaking is True:
 				self._logger.info("Twilli is speaking! Not processing screen capture")
@@ -468,7 +464,7 @@ class YutoKun():
 			if response is not None:
 				response_message = "Yuto-kun: " + response.strip()
 				await self._save_message(response_message, data["timestamp"])
-				await asyncio.to_thread(self._save_turn, relevant_stuff)
+				await self._save_turn(relevant_stuff)
 
 	##########################################################################################
 	# Process webcam events
@@ -510,7 +506,7 @@ class YutoKun():
 
 			if response is not None:
 				await self._save_message("Yuto-kun: " + response, timestamp=helpers.get_timestamp())
-				await asyncio.to_thread(self._save_turn)
+				await self._save_turn()
 				self._logger.info(f"Yuto-kun: {response}")
 		else:
 			return
@@ -539,52 +535,37 @@ class YutoKun():
 		while self._is_emoting is True:
 			await asyncio.sleep(0.1)
 
-	async def _get_facts_and_memories(self, message_text):
+	##########################################################################################
+	# Gets relevant facts and memories
+	##########################################################################################
+	async def _get_relevant_facts_and_memories(self, message_text):
 		self._logger.debug(f"Getting relevant facts and memories to: {message_text}")
 		
 		prefixed_message_history = ["Twilli: Hey Yuto-kun!", "Yuto-kun: Hi Twilli!"] # helps with resolving corefs
 		prefixed_message_history += list(self._message_history)[-10:] # Prefix message history to help coreference resolution
 
 		query_text = await self._text_analysis.resolve_corefs(prefixed_message_history, message_text)
-		facts = await self._vector_database.query_fact(query_text)
 
-	##########################################################################################
-	# Gets relevant facts
-	##########################################################################################
-	async def _get_relevant_facts(self, message_text):
-		self._logger.debug(f"Getting relevant facts to: {message_text}")
+			# Get memories and facts
+		async with asyncio.TaskGroup() as tg:
+			facts_task = tg.create_task(self._vector_database.query_fact(query_text))
+			memories_task = tg.create_task(self._vector_database.query_memory(query_text))
 
-		prefixed_message_history = ["Twilli: Hey Yuto-kun!", "Yuto-kun: Hi Twilli!"] # helps with resolving corefs
-		prefixed_message_history += list(self._message_history)[-10:] # Prefix message history to help coreference resolution
+		facts = await facts_task
+		memories = await memories_task
 
-		query_text = await self._text_analysis.resolve_corefs(prefixed_message_history, message_text)
-		facts = await self._vector_database.query_fact(query_text)
-
+			# Filter out facts and memories that are under the threshold
 		facts_to_send = []
 		for fact in facts:
 			if fact["score"] > self.FACT_SIMILARITY_THRESHOLD:
 				facts_to_send.append(fact["text"])
-		
-		return facts_to_send
-	
-	##########################################################################################
-	# Get relevant memories
-	##########################################################################################
-	async def _get_relevant_memories(self, message_text):
-		self._logger.debug(f"Getting relevant memories to: {message_text}")
-
-		prefixed_message_history = ["Twilli: Hey Yuto-kun!", "Yuto-kun: Hi Twilli!"] # helps with resolving corefs
-		prefixed_message_history += list(self._message_history)[-10:] # Prefix message history to help coreference resolution
-
-		query_text = await self._text_analysis.resolve_corefs(prefixed_message_history, message_text)
-		memories = await self._vector_database.query_memory(query_text)
 
 		memories_to_send = []
 		for memory in memories:
 			if memory["score"] > self.MEMORY_SIMILARITY_THRESHOLD:
 				memories_to_send.append(memory["text"])
-			
-		return memories_to_send
+
+		return facts_to_send, memories_to_send
 
 	##########################################################################################
 	# Saves message to the histories
@@ -604,16 +585,21 @@ class YutoKun():
 	##########################################################################################
 	# Saves the entire turn to the turn history. This is for possible training later
 	##########################################################################################
-	async def _save_turn(self, relevant_stuff=""):
+	async def _save_turn(self, relevant_stuff=None):
 		self._logger.debug("Saving turn to turn history")
 		
-		self._message_turn_history_file.write("***********************************************\n")
-		self._message_turn_history_file.write(relevant_stuff)
+		full_message = "***********************************************\n"
+
+		if relevant_stuff is not None:
+			full_message += relevant_stuff + "\n"
 
 		for message in self._message_history:
-			self._message_turn_history_file.write(message + "\n")
+			full_message += message + "\n"
 		
-		self._message_turn_history_file.write("***********************************************\n\n")
+		full_message += "***********************************************\n\n"
+
+		await asyncio.to_thread(self._message_turn_history_file.write, full_message)
+		self._message_turn_history_file.flush()
 
 	##########################################################################################
 	# Saves message to the histories
@@ -650,6 +636,8 @@ class YutoKun():
 			self._logger.info(f"Memory Summary: {response.text}, Rating: {rating_response.text}")
 			memory = await self._vector_database.create_memory(response.text, "chunk", self._entire_message_history[0]["timestamp"], int(rating_response.text))
 			await self._vector_database.upsert([memory], self._vector_database.memories_namespace)
+			
+
 			
 			self._entire_message_history.clear()
 

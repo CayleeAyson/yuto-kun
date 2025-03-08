@@ -21,7 +21,7 @@ class SpeechSynthesizer:
 	def __init__(self, 
 				 voice="en-US-SerenaMultilingualNeural",
 				 pitch="+15%",
-				 rate=1,
+				 rate=1.1,
 				 style="Shy",
 				 device_name="CABLE Input (VB-Audio Virtual Cable)",
 				 audio_format=speechsdk.SpeechSynthesisOutputFormat.Raw44100Hz16BitMonoPcm):

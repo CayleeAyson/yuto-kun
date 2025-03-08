@@ -89,6 +89,7 @@ class VoiceActivatedRecorder:
 						   		 speech.TranscriptNormalization.Entry(search="Ito", replace="Yuto", case_sensitive=False),
 						   		 speech.TranscriptNormalization.Entry(search="You tom", replace="Yuto", case_sensitive=False),
 						   		 speech.TranscriptNormalization.Entry(search="You toe", replace="Yuto", case_sensitive=False),
+								 speech.TranscriptNormalization.Entry(search="tokun", replace="Yuto-kun", case_sensitive=False),
 								 speech.TranscriptNormalization.Entry(search="Utah", replace="Yuto", case_sensitive=False),
 								 ]
 
@@ -99,7 +100,7 @@ class VoiceActivatedRecorder:
 				sample_rate_hertz=self._samplerate,
 				audio_channel_count=1
 			),
-			model="long", # WE USED LATEST_SHORT AND IT STALLS. STICK TO LONG
+			model="latest_long", # WE USED LATEST_SHORT AND IT STALLS. STICK TO LONG
 			language_codes=["en-US"],
 			features=speech.RecognitionFeatures(
 				enable_word_time_offsets=False,

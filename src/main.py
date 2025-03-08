@@ -78,7 +78,7 @@ async def main():
 	logger = configure_logging()
 
 		# Main modules
-	yuto_kun = YutoKun(will_create_memories=False)
+	yuto_kun = YutoKun(will_create_memories=True)
 	screen_capture = ScreenCapture()
 	voice_recorder = VoiceActivatedRecorder()
 	text_analysis = TextAnalysis()
