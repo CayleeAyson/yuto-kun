@@ -215,6 +215,17 @@ async def main():
 	await vtube_client.print_all_expressions()
 
 	await asyncio.sleep(10)
+
+	await vtube_client.set_expression("happy")
+	await asyncio.sleep(10)
+	await vtube_client.set_expression("angry")
+	await asyncio.sleep(10)
+	await vtube_client.set_expression("confused")
+	await asyncio.sleep(10)
+	await vtube_client.set_expression("blush")
+	
+
+
 	await vtube_client.close_web_socket()
 
 ##### [NOTE]

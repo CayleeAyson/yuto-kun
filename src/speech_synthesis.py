@@ -56,8 +56,8 @@ class SpeechSynthesizer:
 	@helpers.log_start
 	async def start(self):
 			# Configure the speech synthesizer
-		self.speech_config = speechsdk.SpeechConfig(subscription=os.environ.get('SPEECH_KEY'), 
-											  		region=os.environ.get('SPEECH_REGION'))
+		self.speech_config = speechsdk.SpeechConfig(subscription=os.environ.get('AZURE_SPEECH_KEY'), # Added AZURE for clarity
+											  		region=os.environ.get('AZURE_SPEECH_REGION'))
 		self.speech_config.set_speech_synthesis_output_format(self.audio_format)
 		self.speech_config.speech_synthesis_voice_name = self._voice
 		self.speech_config.set_property(property_id=speechsdk.PropertyId.SpeechServiceResponse_RequestSentenceBoundary, value='true')

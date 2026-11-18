@@ -7,7 +7,8 @@ license = {text = "MIT"}
 requires-python = ">=3.10"
 
 dependencies = [
-    "azure_storage==0.37.0",
+    "azure_storage==0.36.0",
+    "azure-cognitiveservices-speech==1.45.0",
     "dxcam==0.0.5",
     "fastcoref==2.1.6",
     "numpy==2.2.3",
@@ -21,6 +22,7 @@ dependencies = [
     "sentence_transformers==3.4.1",
     "sounddevice==0.5.1",
     "spacy==3.8.4",
+    "google-cloud-speech==2.33.0",
     "websockets==14.2"
 ]
 

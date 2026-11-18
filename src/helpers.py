@@ -4,6 +4,7 @@ from datetime import date
 import numpy as np
 import logging
 import time
+import os
 
 _active_background_tasks = set()
 
@@ -85,6 +86,12 @@ def init_logger(module_name, subname, debug_level="DEBUG", log_to_file=True):
 
 	if log_to_file is True:
 		today = date.today().strftime("%m-%d-%Y")
+
+		  # Necessary because log directory is only created in main.py, for the day
+		log_dir = f"./logs/{today}"
+		if not os.path.exists(log_dir):
+			os.makedirs(log_dir)
+
 		file_handler = logging.FileHandler(f"./logs/{today}/{today}-{subname}.log")
 		file_handler.setLevel("DEBUG")
 

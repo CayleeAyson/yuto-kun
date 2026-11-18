@@ -103,6 +103,7 @@ class YutoKun():
 		self._message_history_file = None
 		self._message_turn_history_file = None # For possible training later. We record the entire prompt each turn and response
 
+		self._logger = helpers.init_logger(__name__, self.__class__.__name__)
 		self._initialized = True
 
 	##########################################################################################

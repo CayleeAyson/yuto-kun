@@ -11,7 +11,8 @@ import time
 import sys
 
 from google.cloud.speech_v2.types import cloud_speech as cloud_speech_types
-from line_profiler import profile
+
+# from line_profiler import profile (Removed, idk wtf this is)
 import logging
 
 ##########################################################################################

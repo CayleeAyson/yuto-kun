@@ -1,4 +1,4 @@
-azure_storage==0.37.0
+azure_storage==0.36.0
 dxcam==0.0.5
 fastcoref==2.1.6
 numpy==2.2.3

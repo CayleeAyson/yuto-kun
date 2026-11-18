@@ -76,7 +76,7 @@ class VectorDatabase:
 	##########################################################################################
 	# Queries the index for a vector
 	##########################################################################################
-	async def query(self, embedding:Tensor=torch.empty(VECTOR_DIMENSIONS), namespace:str=None, filter={}, include_metadata=True, top_k=3):
+	async def query(self, embedding:Tensor=torch.empty(VECTOR_DIMENSIONS), namespace=None, filter={}, include_metadata=True, top_k=3):
 		response = await self._index.query(vector=embedding.tolist(), 
 										   namespace=namespace,
 										   include_metadata=include_metadata, 
