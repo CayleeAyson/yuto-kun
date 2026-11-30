@@ -10,7 +10,9 @@ I just really wanted a little AI anime buddy that would hang out with me while I
 
 ## Demo
 I made little "home videos" to document his growth as I worked on him.
+
 https://github.com/user-attachments/assets/d15c89d5-ac44-44cf-8a03-aec4f36aef22
+
 ---
 
 ## What it does
