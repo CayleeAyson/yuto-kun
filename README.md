@@ -6,7 +6,7 @@ Inspired by Neuro-sama. Yuto listens through my mic, watches what I'm doing on s
 
 ## Why I built it
 
-I just really wanted a little AI anime buddy that would hang out with me while I play games or watch things, react to what's on my screen, throw snarky lines at me, and remember things we've done together. I learned Python specifically just to build this, and I spent about a month on it, spending at least 12 hours a day on it, cause I really wanted my AI buddy 🥺.
+I just really wanted a little AI anime buddy that would hang out with me while I play games or watch things, react to what's on my screen, throw snarky lines at me, and remember things we've done together. I learned Python specifically just to build this, spending about a month of 12 hour days on it, cause I really wanted my AI buddy 🥺.
 
 ## Demo
 I made little "home videos" to document his growth as I worked on him.
